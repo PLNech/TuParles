@@ -83,6 +83,20 @@ optional = true
 silero-vad = ">=5.1"
 onnxruntime = ">=1.17"
 
+# Local vocabulary corpus (tuparles/corpus.py, tuparles-core): SQLCipher at
+# rest + the OS keychain. Optional + lazy — the module imports with neither,
+# raises a typed error naming this group at scan time, and the default test
+# suite runs on a plain-SQLite fallback with a fake keychain. Only the
+# plaintext-absence test needs sqlcipher3 for real. Install with
+# `poetry install --with corpus`; on macOS `brew install sqlcipher` first.
+[tool.poetry.group.corpus]
+optional = true
+
+[tool.poetry.group.corpus.dependencies]
+sqlcipher3-binary = { version = ">=0.5.0", markers = "sys_platform == 'linux'" }
+sqlcipher3 = { version = ">=0.6.0", markers = "sys_platform == 'darwin'" }
+keyring = ">=25.0"
+
 [tool.pytest.ini_options]
 # `gpu` needs a CUDA device + WAVs; `embed` needs the optional embed group.
 # Both deselected by default so the pure-python suite stays CI-portable.
@@ -97,6 +111,7 @@ markers = [
     "embed: requires the optional 'embed' group (fastembed / sentence-transformers)",
     "whispercpp: requires the optional 'whispercpp' group (pywhispercpp + ggml weights)",
     "mlx: requires the optional 'mlx' group and Apple Silicon (mlx-whisper)",
+    "corpus: the vocabulary-corpus feature (runs by default; one test additionally needs sqlcipher3 and skips without it)",
 ]
 
 [tool.coverage.run]

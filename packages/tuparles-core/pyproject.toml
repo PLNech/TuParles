@@ -21,6 +21,19 @@ python = ">=3.11,<3.15"
 # structured-PII detection (IBAN / NIR / Luhn) in privacy/structured.py.
 python-stdnum = "^2.2"
 
+# Local vocabulary corpus (tuparles/corpus.py): SQLCipher-encrypted SQLite +
+# the OS keychain. Optional — the lean install never pays for them, and the
+# module degrades with a typed error naming `poetry install --with corpus`.
+[tool.poetry.group.corpus]
+optional = true
+
+[tool.poetry.group.corpus.dependencies]
+# sqlcipher3-binary ships prebuilt wheels for Linux only; on macOS the source
+# package compiles against Homebrew's sqlcipher (`brew install sqlcipher`).
+sqlcipher3-binary = { version = ">=0.5.0", markers = "sys_platform == 'linux'" }
+sqlcipher3 = { version = ">=0.6.0", markers = "sys_platform == 'darwin'" }
+keyring = ">=25.0"
+
 [build-system]
 requires = ["poetry-core>=2.0"]
 build-backend = "poetry.core.masonry.api"

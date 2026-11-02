@@ -27,6 +27,30 @@ def main() -> None:
     voc.add_argument(
         "--min-count", type=int, default=2, help="suggest words seen ≥ N times"
     )
+    cor = sub.add_parser(
+        "corpus",
+        help="Vocabulary corpus from your own folders — encrypted at rest",
+    )
+    cor.add_argument(
+        "action",
+        nargs="?",
+        default="stats",
+        choices=["scan", "stats", "terms", "search", "exclude", "exclusions", "path"],
+    )
+    cor.add_argument("args_", nargs="*", help="folders / query / patterns by action")
+    cor.add_argument("-n", type=int, default=10, help="max results (terms, search)")
+    cor.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="PATTERN",
+        help="scan: path pattern to keep out (fnmatch; repeatable, persisted)",
+    )
+    cor.add_argument(
+        "--ext",
+        default="",
+        help="scan: comma-separated extensions (default: txt,md,rst,py,json)",
+    )
     rep = sub.add_parser(
         "report", help="Open a prefilled GitHub bug report (no account data sent)"
     )
@@ -124,6 +148,8 @@ def main() -> None:
         _print_stats()
     elif args.cmd == "vocab":
         _vocab(args)
+    elif args.cmd == "corpus":
+        _corpus(args)
     elif args.cmd == "report":
         _report(args)
     elif args.cmd == "diag":
@@ -194,6 +220,74 @@ def _vocab(args) -> None:
         print(f"Ajouté : {', '.join(accepted)} — actif dès la prochaine dictée.")
     else:
         print("Rien ajouté.")
+
+
+def _corpus(args) -> None:
+    """`tuparles corpus` — the encrypted vocabulary store over the user's own
+    folders. Local, keychain-keyed, incremental by content hash."""
+    from tuparles import corpus
+    from tuparles.history import db_path
+
+    store_path = db_path().parent / "corpus.db"
+    if args.action == "path":
+        print(store_path)
+        return
+
+    try:
+        with corpus.CorpusStore.open(store_path) as store:
+            if args.action == "scan":
+                folders = args.args_
+                if not folders:
+                    raise SystemExit(
+                        "usage: tuparles corpus scan DOSSIER… [--exclude MOTIF] [--ext txt,md]"
+                    )
+                exts = (
+                    {e if e.startswith(".") else f".{e}" for e in args.ext.split(",")}
+                    if args.ext
+                    else None
+                )
+                stats = store.scan(folders, exclude=args.exclude, extensions=exts)
+                print(
+                    f"{stats.seen} vus · {stats.updated} indexés · "
+                    f"{stats.unchanged} inchangés · {stats.skipped} ignorés · "
+                    f"{stats.excluded} exclus"
+                )
+            elif args.action == "stats":
+                s = store.stats()
+                enc = "chiffré" if s["encrypted"] else "⚠ EN CLAIR (tests)"
+                print(
+                    f"{s['documents']} documents · {s['chunks']} chunks · "
+                    f"{s['terms']} termes · {s['tokens']} tokens · {enc}"
+                )
+                raw_folders = s.get("source_folders")
+                folders = (
+                    [str(f) for f in raw_folders] if isinstance(raw_folders, list) else []
+                )
+                if folders:
+                    print("dossiers : " + ", ".join(folders))
+            elif args.action == "terms":
+                for term, df, tf in store.terms()[: args.n]:
+                    print(f"{tf:>6}×  ({df:>4} docs)  {term}")
+                if not store.terms():
+                    print("Corpus vide — `tuparles corpus scan DOSSIER` d'abord.")
+            elif args.action == "search":
+                query = " ".join(args.args_)
+                found = store.search(query, top_n=args.n)
+                if not found:
+                    print(f"Aucun terme pour « {query} ».")
+                    return
+                for term, score in found:
+                    print(f"{score:8.2f}  {term}")
+            elif args.action == "exclude":
+                if not args.args_:
+                    raise SystemExit("usage: tuparles corpus exclude MOTIF…")
+                store.add_exclusions(args.args_)
+                print(f"Exclusions enregistrées : {', '.join(args.args_)}")
+            elif args.action == "exclusions":
+                pats = store.exclusions()
+                print("\n".join(pats) if pats else "Aucune exclusion.")
+    except corpus.CorpusError as e:
+        raise SystemExit(str(e)) from e
 
 
 def _diag() -> None:
