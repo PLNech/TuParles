@@ -95,6 +95,7 @@ class _Spy:
 
     def __init__(self):
         self.icons = []  # every QIcon passed to setIcon, in order
+        self.messages = []  # (title, body) tray balloons
 
     @property
     def count(self):
@@ -127,6 +128,9 @@ def make_tray(monkeypatch):
 
         def setContextMenu(self, _menu):
             pass
+
+        def showMessage(self, title, body):
+            spy.messages.append((title, body))
 
         def setToolTip(self, _tip):
             pass
@@ -454,3 +458,93 @@ def test_ticks_do_not_read_settings(make_tray, monkeypatch):
     monkeypatch.setattr(settings, "get", lambda k: reads.append(k) or real(k))
     _advance(tray, 10)
     assert reads == []
+
+
+# --------------------------------------------------------------------------- #
+# The Autorisations submenu: live grant state, one-click deep links.           #
+# --------------------------------------------------------------------------- #
+
+
+def test_permissions_menu_lists_all_grants(make_tray, monkeypatch):
+    """The three grants appear, marked by their state, whatever it is."""
+    tray, _ = make_tray()
+    from PySide6.QtWidgets import QMenu
+
+    labels = [a.text() for a in tray._perm_menu.actions()]
+    assert any("Moniteur d'entrée" in t for t in labels)
+    assert any("Micro" in t for t in labels)
+    assert any("Accessibilité" in t for t in labels)
+    assert any("Revérifier" in t for t in labels)
+    assert isinstance(tray._perm_menu, QMenu)
+
+
+def test_missing_grant_is_clickable_and_enabled(make_tray, monkeypatch):
+    """A missing grant shows ✗, stays clickable (it opens its pane); a granted
+    one shows ✓ and is disabled — nothing to open."""
+    tray, _ = make_tray()
+    missing = "Moniteur d'entrée (le raccourci)"
+    monkeypatch.setattr(
+        "tuparles.permissions.macos_grant_status",
+        lambda: {
+            missing: False,
+            "Micro": True,
+            "Accessibilité (le collage auto)": True,
+        },
+    )
+    tray._rebuild_permissions()
+    acts = {a.text(): a for a in tray._perm_menu.actions()}
+    bad = next(t for t in acts if t.startswith("✗"))
+    assert missing in bad
+    good = next(t for t in acts if t.startswith("✓"))
+    assert missing not in good  # the granted one is a different grant
+    assert acts[bad].isEnabled()
+    assert not acts[good].isEnabled()
+
+
+def test_clicking_missing_grant_opens_its_pane(make_tray, monkeypatch):
+    """The deep link lands on the exact System Settings pane."""
+    tray, _ = make_tray()
+    monkeypatch.setattr(
+        "tuparles.permissions.macos_grant_status",
+        lambda: {
+            "Micro": False,
+            "Accessibilité (le collage auto)": True,
+            "Moniteur d'entrée (le raccourci)": True,
+        },
+    )
+    tray._rebuild_permissions()
+    opened: list[str] = []
+    monkeypatch.setattr(
+        "tuparles.tray.QDesktopServices.openUrl",
+        lambda url: opened.append(url.toString()),
+    )
+    act = next(a for a in tray._perm_menu.actions() if a.text().startswith("✗"))
+    act.trigger()
+    assert opened == [
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+    ]
+
+
+def test_recheck_clears_the_standing_note(make_tray, monkeypatch):
+    """After the user grants and clicks Revérifier, the tooltip note goes."""
+    tray, _ = make_tray()
+    monkeypatch.setattr(
+        "tuparles.permissions.macos_grant_status",
+        lambda: {
+            "Micro": False,
+            "Accessibilité (le collage auto)": True,
+            "Moniteur d'entrée (le raccourci)": True,
+        },
+    )
+    tray.warn_permissions(["Micro"])
+    assert "Micro" in tray._perm_note
+    monkeypatch.setattr(
+        "tuparles.permissions.macos_grant_status",
+        lambda: {
+            "Micro": True,
+            "Accessibilité (le collage auto)": True,
+            "Moniteur d'entrée (le raccourci)": True,
+        },
+    )
+    tray._recheck_permissions()
+    assert tray._perm_note == ""

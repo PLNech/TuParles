@@ -10,6 +10,7 @@ into focus, because focus just moved to a menu.
 import math
 from collections import OrderedDict
 from collections.abc import Callable
+from typing import ClassVar
 
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
@@ -189,6 +190,15 @@ class Tray(QObject):
         self._analytics_act = self._menu.addAction("Analytics…")
         self._analytics_act.triggered.connect(self._open_analytics)
 
+        # Autorisations: the TCC grants with their live state, each missing
+        # one a one-click jump to its exact privacy pane. Built eagerly like
+        # every other item (the GNOME DBus curse: never build on show);
+        # refreshed only on an explicit Revérifier click, never on open.
+        self._perm_menu = self._menu.addMenu("Autorisations")
+        self._rebuild_permissions()
+
+        self._settings_act = self._menu.addAction("Réglages…")
+
         self._settings_act = self._menu.addAction("Réglages…")
         self._settings_act.triggered.connect(self._open_settings)
 
@@ -349,6 +359,68 @@ class Tray(QObject):
         self._perm_note = "⚠ Autorisations manquantes : " + ", ".join(labels)
         self._refresh_tooltip()
         self._tray.showMessage("TuParles", self._perm_note + ". Puis relance.")
+        self._rebuild_permissions()
+
+    # System Settings deep links, one per grant — landing on the exact pane
+    # instead of the security summary page. Labels must match permissions.py.
+    _PANES: ClassVar[dict[str, str]] = {
+        "Moniteur d'entrée (le raccourci)": (
+            "x-apple.systempreferences:com.apple.preference.security"
+            "?Privacy_ListenEvent"
+        ),
+        "Micro": (
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        ),
+        "Accessibilité (le collage auto)": (
+            "x-apple.systempreferences:com.apple.preference.security"
+            "?Privacy_Accessibility"
+        ),
+    }
+
+    def _rebuild_permissions(self) -> None:
+        """Refresh the Autorisations submenu in place. Eager, like the history
+        submenu: menu content changes only here (boot, Revérifier), never on
+        show — the GNOME SNI layout-invalidation curse."""
+        self._perm_menu.clear()
+        from tuparles import permissions
+
+        status = permissions.macos_grant_status()
+        if not status:
+            self._perm_menu.setEnabled(False)
+            self._perm_menu.setTitle("Autorisations (macOS)")
+            return
+        self._perm_menu.setEnabled(True)
+        for label, granted in status.items():
+            if granted:
+                act = self._perm_menu.addAction(f"✓  {label}")
+                act.setEnabled(False)
+            else:
+                act = self._perm_menu.addAction(f"✗  {label}")
+                pane = self._PANES.get(label)
+                if pane is not None:
+                    act.triggered.connect(
+                        lambda checked=False, pane=pane: QDesktopServices.openUrl(
+                            QUrl(pane)
+                        )
+                    )
+        self._perm_menu.addSeparator()
+        self._perm_menu.addAction("Revérifier").triggered.connect(
+            self._recheck_permissions
+        )
+
+    def _recheck_permissions(self) -> None:
+        """Re-probe the grants and rebuild the menu. The user just clicked a
+        menu item, so the menu is closing — an eager rebuild is safe even on
+        the GNOME AppIndicator path."""
+        from tuparles import permissions
+
+        status = permissions.macos_grant_status()
+        missing = [label for label, granted in status.items() if not granted]
+        self._perm_note = (
+            "⚠ Autorisations manquantes : " + ", ".join(missing) if missing else ""
+        )
+        self._refresh_tooltip()
+        self._rebuild_permissions()
 
     def _open_settings(self) -> None:
         from tuparles.settings_ui import SettingsDialog

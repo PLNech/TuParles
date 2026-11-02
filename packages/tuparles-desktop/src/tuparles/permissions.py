@@ -47,6 +47,22 @@ def missing_macos_permissions(prompt: bool = True) -> list[str]:
     return missing
 
 
+def macos_grant_status() -> dict[str, bool]:
+    """Silent state of each grant, keyed by the label Réglages Système uses.
+
+    For the tray's Autorisations menu: never prompts, so the menu can be
+    checked any time. Missing bindings read as granted (the gate's no-hunch
+    rule). Empty dict off macOS — the caller hides the menu.
+    """
+    if sys.platform != "darwin":
+        return {}
+    return {
+        _LISTEN: _listen_granted(prompt=False),
+        _MIC: _mic_granted(prompt=False),
+        _AX: _accessibility_granted(),
+    }
+
+
 def _accessibility_granted() -> bool:
     """Silent preflight only: AX has no not-determined state, so a prompt
     here would nag every boot. A missing grant still degrades gracefully —
