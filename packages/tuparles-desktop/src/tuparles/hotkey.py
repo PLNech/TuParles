@@ -82,7 +82,15 @@ class _MacFocusWatcher:
     of the chord that was still held in the previous app. pynput never sees
     the release, so a push-to-talk take stays open and never pastes. The
     activation itself is the release: the fingers left the other app.
+
+    Event-driven: NSWorkspace's activation notification, watched on a
+    dedicated thread's run loop. The old 5×/s osascript poll cost a
+    process spawn (~30 ms CPU, 160 ms wall) forever — invisible in the
+    daemon's CPU count, real on the Energy pane. Falls back to a slow
+    poll only if the bindings won't arm.
     """
+
+    _FALLBACK_POLL_S = 2.0
 
     def __init__(self, on_lost: Callable[[], None]) -> None:
         self._on_lost = on_lost
@@ -98,8 +106,52 @@ class _MacFocusWatcher:
         self._stop.set()
 
     def _run(self) -> None:
+        try:
+            from AppKit import NSWorkspace
+        except ImportError:
+            self._run_poll()
+            return
+        try:
+            self._run_observed(NSWorkspace)
+        except Exception as e:
+            print(f"focus-watch: observer down ({str(e)[:80]}), repli sur le sondage")
+            self._run_poll()
+
+    def _run_observed(self, ns_workspace) -> None:
+        import objc
+        from Foundation import NSDate, NSDefaultRunLoopMode, NSObject, NSRunLoop
+
+        NSWorkspace = ns_workspace
+
+        class _Observer(NSObject):
+            # A new NSObject subclass per watcher: callbacks ride the run
+            # loop of the thread that registered, which is our own thread.
+            def onActivate_(self, note) -> None:  # ObjC selector naming
+                app = note.userInfo().objectForKey_("NSWorkspaceApplicationKey")
+                if app and app.processIdentifier() == os.getpid():
+                    self.callback()
+
+        obs = _Observer.alloc().init()
+        obs.callback = self._on_lost
+        center = NSWorkspace.sharedWorkspace().notificationCenter()
+        center.addObserver_selector_name_object_(
+            obs, "onActivate:", "NSWorkspaceDidActivateApplicationNotification", None
+        )
+        pool = objc.NSAutoreleasePool.alloc().init()
+        try:
+            rl = NSRunLoop.currentRunLoop()
+            while not self._stop.is_set():
+                rl.runMode_beforeDate_(
+                    NSDefaultRunLoopMode,
+                    NSDate.dateWithTimeIntervalSinceNow_(0.5),
+                )
+        finally:
+            center.removeObserver_(obs)
+            del pool
+
+    def _run_poll(self) -> None:
         was_front = False
-        while not self._stop.wait(0.2):
+        while not self._stop.wait(self._FALLBACK_POLL_S):
             try:
                 out = subprocess.run(
                     [
@@ -118,6 +170,102 @@ class _MacFocusWatcher:
             if front and not was_front:
                 self._on_lost()
             was_front = front
+
+
+class _MacMonitorListener:
+    """NSEvent monitors — the AppKit way to see other apps' keys.
+
+    Global + local monitors on flagsChanged ride the run loop the Qt event
+    loop already pumps: no extra thread, no CGEventTap, and the only TCC
+    grant they need is Accessibility (already required for the paste).
+    pynput's tap, by contrast, needs Input Monitoring and dies silently
+    without it (its IS_TRUSTED check is a different grant from delivery —
+    the deaf-listener bug this backend exists to retire). Right Command
+    (54) + Right Option (61): keyCodes, so left/right stay distinct, and
+    bare modifiers are visible — Carbon's RegisterEventHotKey can do
+    neither. Observe-only: keys keep reaching the focused app.
+    """
+
+    _RIGHT_CMD, _RIGHT_OPT, _ESC = 54, 61, 53
+
+    def __init__(
+        self,
+        on_toggle: Callable[[], None],
+        on_combo_release: Callable[[float], None] | None = None,
+        on_cancel: Callable[[], None] | None = None,
+    ) -> None:
+        self._state = _ComboState(on_toggle, on_combo_release)
+        self._on_cancel = on_cancel
+        self._down: set[int] = set()
+        self._monitors: list = []
+
+    def start(self) -> None:
+        from AppKit import (
+            NSEvent,
+            NSEventMaskFlagsChanged,
+            NSEventMaskKeyDown,
+        )
+
+        mask = NSEventMaskFlagsChanged | NSEventMaskKeyDown
+        # Global = other apps' keys; local = our own windows focused (the
+        # local handler must return the event — returning None consumes it,
+        # and Esc must keep reaching the focused field).
+        self._monitors.append(
+            NSEvent.addGlobalMonitorForEventsMatchingMask_handler_(mask, self._handle)
+        )
+        self._monitors.append(
+            NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
+                mask, self._handle_local
+            )
+        )
+
+    def stop(self) -> None:
+        from AppKit import NSEvent
+
+        for m in self._monitors:
+            NSEvent.removeMonitor_(m)
+        self._monitors.clear()
+
+    def join(self) -> None:
+        pass  # no thread: handlers ride the main run loop
+
+    def force_release(self) -> None:
+        """The chord's key-up will not arrive (app switch). Both keys up."""
+        if not self._down:
+            return
+        self._down.clear()
+        self._state.update(False, False)
+
+    def _handle_local(self, ev):
+        self._handle(ev)
+        return ev  # never consume: monitors observe, they don't swallow
+
+    def _handle(self, ev) -> None:
+        from AppKit import NSEventModifierFlagCommand, NSEventModifierFlagOption
+
+        code = ev.keyCode()
+        if code == self._ESC:
+            # Observe-only cancel: Esc still reaches the focused app, the
+            # controller no-ops unless a take is live — same as pynput's.
+            if self._on_cancel is not None:
+                self._on_cancel()
+            return
+        if code not in (self._RIGHT_CMD, self._RIGHT_OPT):
+            return
+        flag = (
+            NSEventModifierFlagCommand
+            if code == self._RIGHT_CMD
+            else NSEventModifierFlagOption
+        )
+        self._apply(code, bool(ev.modifierFlags() & flag))
+
+    def _apply(self, code: int, is_down: bool) -> None:
+        """Pure state transition — the testable seam (no AppKit needed)."""
+        if is_down:
+            self._down.add(code)
+        else:
+            self._down.discard(code)
+        self._state.update(self._RIGHT_CMD in self._down, self._RIGHT_OPT in self._down)
 
 
 class _PynputListener:
@@ -340,8 +488,25 @@ def HotkeyListener(
 ):
     """Pick the backend that can actually hear the keys in this session."""
     if IS_MACOS:
+        from tuparles import settings
+
+        backend = settings.get("hotkey_mac_backend") or "auto"
+        if backend in ("auto", "monitors"):
+            try:
+                listener = _MacMonitorListener(on_toggle, on_combo_release, on_cancel)
+                print(
+                    "Hotkey: NSEvent monitors (macOS, Right Option + Right "
+                    "Command — Accessibility only, no Input Monitoring)"
+                )
+                return listener
+            except Exception as e:
+                print(
+                    f"hotkey: NSEvent monitors indisponible ({str(e)[:100]}) — "
+                    "repli sur pynput"
+                )
+        pynput_listener = _PynputListener(on_toggle, on_combo_release, on_cancel)
         print("Hotkey: pynput (macOS, Right Option + Right Command)")
-        return _PynputListener(on_toggle, on_combo_release, on_cancel)
+        return pynput_listener
     if IS_WAYLAND:
         try:
             if _EvdevListener.keyboard_paths():

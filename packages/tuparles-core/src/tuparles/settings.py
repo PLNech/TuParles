@@ -11,6 +11,9 @@ _DEFAULTS: dict[str, object] = {
     # opt-in "discreet pill".
     "view": "full",
     "languages": ["fr", "en"],  # TuParles standard: French + English
+    # macOS hotkey backend: auto = NSEvent monitors (Accessibility-only)
+    # falling back to pynput (Input Monitoring) when they can't arm.
+    "hotkey_mac_backend": "auto",
     "input_device": None,  # mic name; None/empty = system default
     "telemetry_enabled": True,  # LOCAL usage introspection; opt-out, never leaves the box
     # PII firewall (#102) — minimize before persist / analyze. Block-tier only
