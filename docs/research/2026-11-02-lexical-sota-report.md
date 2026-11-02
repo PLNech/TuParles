@@ -11,6 +11,10 @@ mixed Fr/En.
 Repo license is **MIT** (checked `LICENSE`; the GPL-3.0 framing floating in earlier
 notes is stale). That matters for two candidates below (phonemizer/espeak-ng,
 abydos) and it makes DoubleMetaphone's Artistic-2.0 unproblematic.
+**Correction 2026-11-02, same day:** the owner relicensed the repo GPL-3.0
+(sole author, commercial use now requires double-licensing). The phonemizer
+open question therefore inverts: GPL-3.0 dependencies are compatible, and the
+subprocess-vs-group decision reverts to a pure engineering call.
 
 All package facts verified against PyPI JSON / GitHub API on 2026-11-02; repo seams
 verified on disk. Where a number comes from an ad-hoc probe on this box rather than a

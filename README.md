@@ -1,7 +1,7 @@
 # TuParles
 
 [![CI](https://github.com/PLNech/TuParles/actions/workflows/ci.yml/badge.svg)](https://github.com/PLNech/TuParles/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 Local, private, push-to-talk dictation for people who code-switch entre le
 français and English mid-sentence — and need their tech vocab (`max_tokens`,
