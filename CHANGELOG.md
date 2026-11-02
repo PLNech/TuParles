@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased — leanify and the encrypted corpus
+
+### Added
+- **The encrypted vocabulary corpus (`tuparles corpus`).** Point TuParles at
+  folders of your own writing and it indexes a vocabulary — terms, document
+  frequencies, TF-IDF search — into a store that is **encrypted at rest or
+  nothing at all**: SQLCipher with the 32-byte master key in the OS keychain,
+  generated on first use. Incremental by content hash, exclusions persist in
+  the store, the schema stores the index and never the document text, and a
+  missing optional dep raises a typed error naming
+  `poetry install --with corpus` — never a silent plaintext fallback.
+  Grounded in `docs/research/2026-11-01-oss-sota-report.md` (§4).
+
+### Changed
+- **The macOS hotkey left the CGEventTap for NSEvent monitors.** Global +
+  local observers on `flagsChanged` ride the run loop the Qt event loop
+  already pumps: the only TCC grant they need is Accessibility (already
+  required for the paste), left/right modifiers stay distinct by keyCode,
+  and pynput's silently-deaf untrusted tap — the bug behind the 0.5.2 debug
+  session — is retired to a fallback behind the `hotkey_mac_backend`
+  setting.
+- **The focus watcher stopped spawning osascript 5×/s forever.** NSWorkspace's
+  activation notification, on its own thread's run loop; the poll survives
+  only as a 2 s fallback. Idle CPU drops from a permanent Energy-pane
+  presence to near zero. Found by the Rust-rewrite assessment
+  (`docs/research/2026-11-01-rust-rewrite-assessment.md`), which recommends
+  staying Python — the wins were removed work, not a rewrite.
+
+### Added (tray)
+- **An Autorisations menu.** The three TCC grants with their live state, a
+  missing one a one-click jump to its exact System Settings pane, and
+  Revérifier to re-probe after granting — because a permission gate that
+  only speaks at boot is a gate you can't see.
+
 ## 0.5.2 — 2026-11-01 · the Mac sprint
 
 ### Added
