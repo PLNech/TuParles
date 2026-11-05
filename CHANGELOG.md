@@ -34,6 +34,11 @@
   Revérifier to re-probe after granting — because a permission gate that
   only speaks at boot is a gate you can't see.
 
+### Fixed
+- **The tray menu offered Réglages twice, the first one dead.** An orphan
+  `addAction` whose reference was reassigned on the next line — a second
+  click target wired to nothing. One entry remains, the connected one.
+
 ## 0.5.2 — 2026-11-01 · the Mac sprint
 
 ### Added

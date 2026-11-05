@@ -198,8 +198,6 @@ class Tray(QObject):
         self._rebuild_permissions()
 
         self._settings_act = self._menu.addAction("Réglages…")
-
-        self._settings_act = self._menu.addAction("Réglages…")
         self._settings_act.triggered.connect(self._open_settings)
 
         self._full_act = self._menu.addAction("Affichage complet")
