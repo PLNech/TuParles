@@ -805,6 +805,16 @@ def run() -> None:
     import os
     from pathlib import Path
 
+    # First breath, before any import that could die: a headless launch
+    # (login item, Finder) must leave its prints — and its traceback — in
+    # the boot log, or a silent death is undiagnosable (see bootlog.py).
+    from tuparles import bootlog
+
+    if bootlog.redirect_if_headless():
+        from tuparles.bugreport import app_version
+
+        print(f"TuParles {app_version()} — headless boot, log: {bootlog.LOG_FILE}")
+
     from tuparles.hotkey import HotkeyListener
     from tuparles.tray import Tray
     from tuparles.ui import BubbleGroup

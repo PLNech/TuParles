@@ -3,6 +3,22 @@
 ## Unreleased — leanify and the encrypted corpus
 
 ### Added
+- **`tuparles doctor` — the post-install test, runnable any time.** Bundle
+  present, the boot script's borrowed paths all alive (the moved-checkout
+  breakage named before it bites), TCC grants with their live state, login
+  item registration, crash reports of the last 7 days, the instance lock and
+  its holder. Read-only, so it is safe to run while the daemon is up. Born of
+  the 2026-11-05/06 session: three round-trips of "the app doesn't start"
+  with zero evidence per round.
+- **A boot log for headless macOS launches.** A bundle launch (login item,
+  Finder, Spotlight) has no terminal, so a boot that dies before drawing the
+  tray left no crash report and no trace — the silent-death class. Any
+  launch without a TTY now tees stdout/stderr to
+  `~/Library/Logs/TuParles/daemon.log`, opened at the first line of the
+  daemon boot, banner first (timestamp, pid, launch context, version). The
+  install script's generated boot script wraps the `tuparles.cli` import the
+  same way, so even a pre-Python death is witnessed. Terminal launches keep
+  the console; Linux keeps the journald story.
 - **The encrypted vocabulary corpus (`tuparles corpus`).** Point TuParles at
   folders of your own writing and it indexes a vocabulary — terms, document
   frequencies, TF-IDF search — into a store that is **encrypted at rest or

@@ -410,7 +410,12 @@ Plain systemd works just as well: `systemctl --user enable --now tuparles`,
 ### Compatibility & troubleshooting
 
 TuParles probes what your box can do at boot and logs a one-line capability
-report (`tuparles diag` prints it any time). For the full picture — a per-setup
+report (`tuparles diag` prints it any time). **`tuparles doctor`** verifies the
+install itself — bundle, boot-script paths, TCC grants, login item, recent
+crash reports — the "the app doesn't start and nothing explains why" checklist
+in one command. A macOS launch without a terminal (login item, Finder) writes
+its boot story and any death to `~/Library/Logs/TuParles/daemon.log`; start
+there when the tray icon is missing. For the full picture — a per-setup
 tool matrix, the X11/Wayland fallback chains, and fixes by symptom (nothing
 pastes, accented-take freeze, queued take in the wrong window) — see
 **[docs/CROSS_ENV.md](docs/CROSS_ENV.md)**. Hitting a bug? `tuparles report

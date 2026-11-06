@@ -10,6 +10,10 @@ def main() -> None:
         description="Local push-to-talk dictation. No subcommand: start the daemon.",
     )
     sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser(
+        "doctor",
+        help="Verify the install: bundle, boot paths, grants, login item, logs",
+    )
     hist = sub.add_parser("history", help="List or search past dictations")
     hist.add_argument("query", nargs="?", default="", help="substring to search")
     hist.add_argument("-n", type=int, default=20, help="max results")
@@ -154,6 +158,10 @@ def main() -> None:
         _report(args)
     elif args.cmd == "diag":
         _diag()
+    elif args.cmd == "doctor":
+        from tuparles.doctor import run_doctor
+
+        raise SystemExit(run_doctor())
     elif args.cmd == "service":
         raise SystemExit(_service(args))
     elif args.cmd == "update":

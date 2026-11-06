@@ -1,0 +1,194 @@
+"""`tuparles doctor` — the post-install test, runnable any time.
+
+An install has more moving parts than "the app exists": the bundle's boot
+script borrows paths from the repo and the venv (a moved checkout or a
+rebuilt venv breaks a working-looking app), TCC keys its grants to the
+exact binary (a rebuild silently resets them), and a headless boot failure
+leaves only the boot log as a witness. Each of those cost a debugging
+session that this command would have shortened to one run.
+
+Read-only by construction: nothing here mutates state, so it is safe to
+run while the daemon is up (the lock check just reports the holder) and
+safe to run repeatedly.
+"""
+
+import plistlib
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+_OK, _BAD, _WARN = "✓", "✗", "?"
+
+# sys.path.insert(0, '<path>') lines the install script bakes into the
+# bundle's boot script. A stale path here is the classic "app won't start
+# and nothing explains why": the repo moved, the venv was rebuilt.
+_BOOT_PATH_RE = re.compile(r"""sys\.path\.insert\(\s*0,\s*['"]([^'"]+)['"]\s*\)""")
+
+_MAC_BUNDLE = Path("/Applications/TuParles.app")
+
+
+def boot_script_paths(boot_py: str | Path) -> list[Path]:
+    """The directories the bundle's boot script prepends to sys.path."""
+    text = (
+        Path(boot_py).read_text(encoding="utf-8", errors="replace")
+        if isinstance(boot_py, Path)
+        else boot_py
+    )
+    return [Path(p) for p in _BOOT_PATH_RE.findall(text)]
+
+
+def run_doctor() -> int:
+    """Print the integrity report. Exit 0 = nothing structurally broken;
+    1 = at least one ✗ (fix before trusting this install)."""
+    rows: list[tuple[str, str, str]] = []  # (mark, subject, detail)
+
+    if sys.platform == "darwin":
+        _check_bundle(rows)
+        _check_grants(rows)
+        _check_login_item(rows)
+        _check_crash_reports(rows)
+        _check_boot_log(rows)
+    _check_instance_lock(rows)
+
+    for mark, subject, detail in rows:
+        print(f" {mark}  {subject}{': ' + detail if detail else ''}")
+    failed = any(mark == _BAD for mark, _, _ in rows)
+    print("\nDiagnostic terminé — " + ("à réparer ↑" if failed else "install saine."))
+    return 1 if failed else 0
+
+
+def _check_bundle(rows: list[tuple[str, str, str]]) -> None:
+    from tuparles.bugreport import app_version
+
+    bundle = _MAC_BUNDLE
+    if not bundle.exists():
+        rows.append((_WARN, "bundle", f"{bundle} absent — running from a checkout?"))
+        return
+    rows.append((_OK, "bundle", str(bundle)))
+    boot_py = bundle / "Contents" / "Resources" / "tuparles-boot.py"
+    if not boot_py.exists():
+        rows.append((_BAD, "boot script", f"missing {boot_py}"))
+        return
+    stale = [p for p in boot_script_paths(boot_py) if not p.exists()]
+    if stale:
+        for p in stale:
+            # A missing sys.path entry is skipped by Python, so severity
+            # depends on whose entry it is: a repo/venv path is load-bearing
+            # (the moved-checkout breakage), an interpreter-internal one is
+            # cosmetic (Homebrew ships no pythonXY.zip).
+            load_bearing = "site-packages" in p.parts or "/src" in str(p)
+            rows.append(
+                (
+                    _BAD if load_bearing else _WARN,
+                    "boot path (moved or deleted)",
+                    str(p),
+                )
+            )
+    else:
+        n = len(boot_script_paths(boot_py))
+        rows.append((_OK, "boot paths", f"{n}/{n} exist"))
+    try:
+        plist = plistlib.loads((bundle / "Contents" / "Info.plist").read_bytes())
+        bundle_ver = plist.get("CFBundleShortVersionString", "?")
+        if bundle_ver == app_version():
+            rows.append((_OK, "version", bundle_ver))
+        else:
+            rows.append(
+                (
+                    _WARN,
+                    "version",
+                    f"bundle {bundle_ver} ≠ code {app_version()} — reinstall to stamp",
+                )
+            )
+    except OSError as exc:
+        rows.append((_WARN, "version", f"Info.plist unreadable: {exc}"))
+
+
+def _check_grants(rows: list[tuple[str, str, str]]) -> None:
+    from tuparles import permissions
+
+    status = permissions.macos_grant_status()
+    if not status:
+        rows.append((_WARN, "grants", "no macOS bindings — gate blind, assuming granted"))
+        return
+    for label, granted in status.items():
+        rows.append((_OK if granted else _BAD, "grants", f"{'granted' if granted else 'MISSING'} — {label}"))
+
+
+def _check_login_item(rows: list[tuple[str, str, str]]) -> None:
+    """Best-effort: BTM registration is what makes the app launch at login.
+    sfltool can be slow or gated; an unknown answer must not fail the run."""
+    try:
+        out = subprocess.run(
+            ["sfltool", "dumpbtm"], capture_output=True, text=True, timeout=10
+        )
+        hit = "TuParles" in out.stdout and "enabled" in out.stdout.split("TuParles", 1)[1][:400]
+        rows.append((_OK if hit else _BAD, "login item", "registered & enabled" if hit else "not found in BackgroundTaskManagement"))
+    except (OSError, subprocess.TimeoutExpired):
+        rows.append((_WARN, "login item", "could not query (sfltool) — check Réglages → Général → Ouverture"))
+
+
+def _check_crash_reports(rows: list[tuple[str, str, str]]) -> None:
+    """TuParles .ips files younger than a week — old ones are history."""
+    reports = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+    try:
+        recent = [
+            p
+            for p in reports.glob("TuParles-*.ips")
+            if time.time() - p.stat().st_mtime < 7 * 86400
+        ]
+    except OSError:
+        recent = []
+    if recent:
+        for p in sorted(recent)[-3:]:
+            # Evidence, not a live fault — the crash may predate the fix
+            # already running. The daemon.log tail (above) tells whether the
+            # current boots still die.
+            rows.append((_WARN, "recent crash report", p.name))
+    else:
+        rows.append((_OK, "crash reports", "none in the last 7 days"))
+
+
+def _check_boot_log(rows: list[tuple[str, str, str]]) -> None:
+    from tuparles import bootlog
+
+    if not bootlog.LOG_FILE.exists():
+        rows.append((_OK, "boot log", "none yet — every launch so far had a terminal"))
+        return
+    tail = bootlog.LOG_FILE.read_text(errors="replace").strip().splitlines()
+    rows.append((_OK, "boot log", f"{bootlog.LOG_FILE} ({len(tail)} lines)"))
+    boots = sum(1 for line in tail if line.startswith("===== boot"))
+    rows.append((_OK, "headless boots on record", str(boots)))
+
+
+def _check_instance_lock(rows: list[tuple[str, str, str]]) -> None:
+    """flock held = a daemon is running; report the holder, never block."""
+    import fcntl
+    import os
+
+    lock_path = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "tuparles.lock"
+    try:
+        # "a", not "w": the running daemon holds its flock on this inode —
+        # probe without truncating out from under it.
+        f = open(lock_path, "a")  # noqa: SIM115 — probe only, closed below
+    except OSError as exc:
+        rows.append((_WARN, "instance lock", f"unopenable: {exc}"))
+        return
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(f, fcntl.LOCK_UN)
+        rows.append((_OK, "daemon", "not running (lock free)"))
+    except OSError:
+        try:
+            out = subprocess.run(
+                ["lsof", "-Fp", str(lock_path)], capture_output=True, text=True, timeout=5
+            )
+            pids = [line[1:] for line in out.stdout.splitlines() if line.startswith("p")]
+            detail = f"held by pid {', '.join(pids)}" if pids else "held (holder unknown)"
+        except (OSError, subprocess.TimeoutExpired):
+            detail = "held (holder unknown)"
+        rows.append((_OK, "daemon", f"running — lock held ({detail})"))
+    finally:
+        f.close()

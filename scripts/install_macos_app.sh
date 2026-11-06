@@ -72,7 +72,20 @@ for path in reversed(paths):
     lines.append(f"sys.path.insert(0, {path!r})")
 lines += [
     "os.chdir(os.path.expanduser('~'))",
-    "from tuparles.cli import main",
+    # The launchd-context AX segfault taught this: a bundle boot that dies
+    # before tuparles code runs leaves no crash report and no console. Wrap
+    # the import so even THAT death lands in the boot log.
+    "try:",
+    "    from tuparles.cli import main",
+    "except Exception:",
+    "    import os as _os, traceback",
+    "    from pathlib import Path as _P",
+    "    _log = _P.home() / 'Library' / 'Logs' / 'TuParles' / 'daemon.log'",
+    "    _log.parent.mkdir(parents=True, exist_ok=True)",
+    "    with _log.open('ab') as f:",
+    "        f.write(f'\\n===== pre-import death pid={_os.getpid()} =====\\n'.encode())",
+    "        traceback.print_exc(file=f)",
+    "    raise",
     "main()",
     "",
 ]
