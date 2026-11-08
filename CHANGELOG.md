@@ -28,6 +28,15 @@
   missing optional dep raises a typed error naming
   `poetry install --with corpus` — never a silent plaintext fallback.
   Grounded in `docs/research/2026-11-01-oss-sota-report.md` (§4).
+- **An LLM judge as a third, report-only eval signal.** The code-switch eval
+  gains `eval_judge.py`: point it at any OpenAI-compatible endpoint
+  (`TUPARLES_JUDGE_BASE_URL` + `TUPARLES_JUDGE_MODEL`, optional
+  `TUPARLES_JUDGE_API_KEY`) and each case also gets the judge's verdict and
+  error list recorded — code-switching and alternate number/date spellings
+  ("14/03" vs "le 14 mars") are never errors, so it counts real errors where
+  plain WER overcounts. Unset env, no HTTP call, the eval behaves exactly as
+  before; the verdict is never asserted on, same standing as WER. Method:
+  arXiv 2604.21928 (`docs/research/2026-11-08-woof-tts-and-eval-sweep.md` §1).
 
 ### Changed
 - **The macOS hotkey left the CGEventTap for NSEvent monitors.** Global +

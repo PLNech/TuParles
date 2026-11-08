@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 
 from tuparles.eval import score_case
+from tuparles.eval_judge import judge_available, judge_case
 from tuparles.pipeline import postprocess
 
 pytestmark = pytest.mark.gpu
@@ -92,6 +93,21 @@ def test_codeswitch_case(engine, entry, record_property):
     record_property("wer", round(result.wer, 3))
     record_property("voice", entry["voice"])
     record_property("hypothesis", text)
+
+    # The LLM judge is a third, report-only signal (same standing as WER,
+    # never a gate): surface forms vary legitimately ("14/03" vs "le 14 mars"),
+    # so the judge counts real errors against the reference. Unset env → no
+    # call, the test behaves exactly as before. A judge failure is recorded,
+    # never asserted on — a trend signal that lies is worse than one absent.
+    if judge_available():
+        try:
+            judgment = judge_case(case, text)
+            record_property("judge_verdict", judgment.verdict)
+            record_property(
+                "judge_errors", json.dumps(judgment.errors, ensure_ascii=False)
+            )
+        except Exception:
+            record_property("judge_verdict", "judge_error")
 
     assert result.passed, (
         f"\n  case   : {case['id']} ({entry['voice']})"
