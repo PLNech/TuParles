@@ -116,3 +116,15 @@ separately so a brief stays readable and the link-extract is reusable.
 - W3C SRGS — speech recognition grammar specification
 - Raskin, *The Humane Interface* — quasimodes; Tesler, "Don't Mode Me In"
 - Sarter & Woods — automation surprise / mode confusion
+
+## Woof TTS + eval/ITN sweep (2026-11)
+- Underdog Woof page (fetch 2026-11-08): https://underdog.ai/woof — HF: https://huggingface.co/ConwayResearch/Underdog-Woof — LICENSE (custom underdog-non-commercial-1.0): https://huggingface.co/ConwayResearch/Underdog-Woof/raw/main/LICENSE
+- Mimi decoder (Kyutai): https://github.com/kyutai-labs/mimi ; LibriTTS-R: https://www.isca-speech.org/archive/interspeech_2024/koizumi24_interspeech.html ; Emilia-YODAS (Amphion): https://huggingface.co/datasets/amphion/Emilia-Dataset
+- NeMo-text-processing (TN/ITN; Pynini — no macOS/Windows pip): https://github.com/NVIDIA/NeMo-text-processing
+- LLM ASR eval vs WER (92–94% vs 63% human agreement): https://arxiv.org/abs/2604.21928 ; SemDist: https://arxiv.org/abs/2609.21663 ; https://arxiv.org/abs/2608.25574 ; S2ER: https://arxiv.org/abs/2604.09121 ; LLM-as-judge agentic ASR: https://arxiv.org/abs/2605.29430 ; SN-WER: https://arxiv.org/abs/2606.02548 ; LLM Judge-Editor: https://arxiv.org/abs/2601.21347
+- DF-ASR (REQUIRE/FORBID-ITN spans): https://arxiv.org/abs/2609.02901 ; streaming LM ITN: https://arxiv.org/abs/2505.24229 ; Universal-2-TF: https://arxiv.org/abs/2501.05948 ; Read-Tag-Write ITN: https://arxiv.org/abs/2610.19492 ; Chain-of-Correction: https://arxiv.org/abs/2504.01519
+- HALAS (ASR hallucination stress set): https://arxiv.org/abs/2606.23048
+- Fr-En/CS eval-adjacent corpora: CAFE (ar-fr-en): https://arxiv.org/abs/2411.13424 ; LinTO Tunisian: https://arxiv.org/abs/2504.02604 ; SpeechJBB (En-Fr CS probes): https://arxiv.org/abs/2606.06037
+- parakeet-tdt-0.6b-v3: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 ; Qwen3-ASR-1.7B: https://huggingface.co/Qwen/Qwen3-ASR-1.7B ; Nemotron-3.5-Transcribe-30B-A4B: https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B ; Voxtral-Mini-4B-Realtime-2602: https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602
+- On-device TTS peers: Kokoro-82M (fr-fr, Apache-2.0): https://github.com/hexgrad/kokoro ; Piper FR voices: https://raw.githubusercontent.com/rhasspy/piper/master/VOICES.md ; NeuTTS Air: https://github.com/neuphonic/neutts-air ; Qwen3-TTS-0.6B: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base
+- Mobile TTS plumbing: sherpa-onnx (Kokoro/Piper on Android/iOS): https://github.com/k2-fsa/sherpa-onnx
