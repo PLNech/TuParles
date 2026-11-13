@@ -845,5 +845,10 @@
     "id": "tech-lexicon",
     "subject": "Curated tech lexicon (326 terms) config-as-code: reseed script is the sole writer, layered prompt budget (personal vocab wins), tech_lexicon setting, fail-soft loader — merged 350c851",
     "completedAt": "2026-11-13"
+  },
+  {
+    "id": "desktop-model-ladder",
+    "subject": "Réglages Modèle page: Android ModelCatalog pattern ported — sha256 verify-before-activate store, honest relaunch copy, custom-path override — merged 4bdc92f",
+    "completedAt": "2026-11-13"
   }
 ]
