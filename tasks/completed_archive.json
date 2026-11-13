@@ -840,5 +840,10 @@
     "id": "mlx-flip-guard",
     "subject": "MLX language detection never ran (mlx_whisper __init__ shadows transcribe submodule; AttributeError swallowed) — whole-take translation lottery; fixed + 5-prong flip guard + language_lock, merged 8f3fe81",
     "completedAt": "2026-11-13"
+  },
+  {
+    "id": "tech-lexicon",
+    "subject": "Curated tech lexicon (326 terms) config-as-code: reseed script is the sole writer, layered prompt budget (personal vocab wins), tech_lexicon setting, fail-soft loader — merged 350c851",
+    "completedAt": "2026-11-13"
   }
 ]
