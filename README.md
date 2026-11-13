@@ -103,6 +103,13 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   mid-sentence switch from français to English survives intact ("can I
   switch to English" stays English, instead of becoming "peux-je changer en
   anglais"). No more random Cyrillic cameos when you mumble, either.
+  When a noisy room keeps flipping whole takes into the other language
+  (Whisper conditioned on the wrong language *translates* — it trained on
+  translated subtitles), you can pin the decode structurally with
+  `language_lock` in `settings.json`: `"fr"` or `"en"` forces the language
+  for the take and the live preview on every engine, bypassing detection
+  entirely. It is honoured only when it names one of your selected
+  languages; empty (the default) stays auto.
 - **Fast delivery, X11 and Wayland** — takes are pasted into the focused window
   (Ctrl+V, or Ctrl+Shift+V in terminals): on X11 via xsel + xdotool, on Wayland
   (GNOME) via wl-copy + ydotool. Never typed — `xdotool type` remaps the keymap
