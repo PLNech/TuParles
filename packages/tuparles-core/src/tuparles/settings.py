@@ -14,6 +14,13 @@ _DEFAULTS: dict[str, object] = {
     # macOS hotkey backend: auto = NSEvent monitors (Accessibility-only)
     # falling back to pynput (Input Monitoring) when they can't arm.
     "hotkey_mac_backend": "auto",
+    # language_lock (2026-11-13 flip forensics): "" = auto (detect per take,
+    # sticky partials, per-segment validation). "fr" / "en" / … forces the
+    # decode language for final AND partials on every engine — detection is
+    # bypassed entirely, so a noisy room can never flip the take into
+    # translator mode. A structural interlock, not a confidence score.
+    # Honoured only when it names one of `languages` above.
+    "language_lock": "",
     "input_device": None,  # mic name; None/empty = system default
     "telemetry_enabled": True,  # LOCAL usage introspection; opt-out, never leaves the box
     # PII firewall (#102) — minimize before persist / analyze. Block-tier only

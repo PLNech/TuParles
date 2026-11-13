@@ -64,6 +64,43 @@
   `addAction` whose reference was reassigned on the next line — a second
   click target wired to nothing. One entry remains, the connected one.
 
+## Unreleased — 2026-11-13 · the language-flip fix
+
+### Fixed
+- **A 154-second all-English take decoded entirely into French — wholesale
+  translation, not mishearing.** Four compounding defects, all found in the
+  forensics and all fixed (`docs/research/2026-11-13-language-flip-forensics.md`):
+  - **The MLX engine's language detection never ran.** mlx-whisper re-exports
+    the `transcribe` *function* over its submodule of the same name, so the
+    engine's `mlx_whisper.transcribe.ModelHolder` route to the detection model
+    raised AttributeError and was swallowed — every take silently left to
+    mlx-whisper's own first-30 s detection, and `language_prob` NULL on every
+    history row. Detection now resolves the actual module; the final decode's
+    own confident whole-buffer detection also **wins over the partials' sticky
+    tracker**, so two flaky preview windows can no longer decide a long take.
+  - **Segment-level translation flips are now corrected on MLX**, mirroring
+    the CUDA engine's post-decode guard: a segment confidently decoded in a
+    language outside your selection and ≠ the take's dominant is re-encoded
+    with the dominant language forced (failure keeps the original).
+  - **The carryover context is language-gated.** The previous take's tail rode
+    into the next take's `initial_prompt` with no language check — the
+    snowball that let one French mistranslation bias the following English
+    takes. The tail only rides into a take whose pre-decode language (lock,
+    single selection, or the partials' sticky pick) matches the carried
+    text's; anything unknowable drops the hint.
+- **`lang_prob` was NULL on every history row** even where the decode knew its
+  confidence — a side effect of the dead detection above; the writer was
+  already persisting what the engines supplied.
+
+### Added
+- **`language_lock` setting** (`""` auto by default, `"fr"`/`"en"`/…): forces
+  the decode language for the take AND the live preview on every engine that
+  has a language surface, bypassing detection entirely — a structural
+  interlock for noisy rooms, not a confidence score. Honoured only when it
+  names one of your selected languages. Hand-edit `settings.json` for now
+  (the Réglages page is another lane's); see the README's code-switching
+  section.
+
 ## 0.5.2 — 2026-11-01 · the Mac sprint
 
 ### Added
