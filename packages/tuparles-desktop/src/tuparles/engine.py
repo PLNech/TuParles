@@ -18,11 +18,13 @@ X-or-nothing.
 
 import ctypes
 import gc
+import importlib
 import os
 import subprocess
 import tempfile
 import wave
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 
@@ -38,6 +40,7 @@ from tuparles.config import (
     WHISPERCPP_MODEL,
     WHISPERCPP_THREADS,
 )
+from tuparles.config_core import PARTIAL_LANG_CONFIDENCE
 from tuparles.partials import StickyLanguage, pick_language, sanitize_partial
 from tuparles.preprocess import prepare_pcm, to_int16
 from tuparles.transcription import (  # result types + Protocol now live in core
@@ -104,6 +107,22 @@ def _replace_segment_text(seg, new_text: str):
     return result
 
 
+def locked_language() -> str | None:
+    """The `language_lock` setting as a decode language, or None for auto.
+
+    Structural interlock (2026-11-13 flip forensics): a non-empty lock forces
+    the decode language for final AND partials on every engine that has a
+    language surface — detection is bypassed entirely, so a noisy window can
+    never flip the take into translator mode. Honoured only when it names one
+    of the user's selected languages: a lock outside the selection is ignored
+    (auto), not obeyed — the selection stays the source of truth."""
+    lock = str(settings.get("language_lock") or "").strip().lower()
+    if not lock:
+        return None
+    selected = {str(lang).lower() for lang in (settings.get("languages") or [])}
+    return lock if lock in selected else None
+
+
 def decode_language_opts(selected: list[str]) -> tuple[str | None, bool]:
     """Map the user's language selection to faster-whisper's
     (language, multilingual) arguments.
@@ -134,7 +153,14 @@ def _vocab_prompt() -> str | None:
 
 
 def carryover_context(
-    last_text: str, age_s: float, *, enabled: bool, window_s: float, max_chars: int
+    last_text: str,
+    age_s: float,
+    *,
+    enabled: bool,
+    window_s: float,
+    max_chars: int,
+    carried_lang: str | None = None,
+    take_lang: str | None = None,
 ) -> str | None:
     """The decode context to carry from the previous take, or None (#18).
 
@@ -142,8 +168,17 @@ def carryover_context(
     lacks — the fix for "on vient" → "rien" and for a re-dictation after a
     delete. None when disabled, stale (older than the recency window), or empty.
     Bias-only: the caller appends this to initial_prompt, which only nudges.
+
+    Language gate (2026-11-13 flip forensics): the tail biases the next take's
+    decode toward the carried text's language — poison when the new take is in
+    the other one (a French mistranslation snowballing into the next English
+    take). The context only rides when BOTH languages are known and equal;
+    anything unknown drops the hint. When in doubt, drop: a lost context hint
+    costs an onset fumble, a poisoned one costs a whole take.
     """
     if not enabled or not last_text or age_s > window_s:
+        return None
+    if not carried_lang or not take_lang or carried_lang != take_lang:
         return None
     return last_text[-max_chars:].strip() or None
 
@@ -238,8 +273,20 @@ class GpuEngine:
         )
 
     def _decode_language_opts(self) -> tuple[str | None, bool]:
-        """(language, multilingual) from the user's selection, hot-reloaded."""
+        """(language, multilingual) from the user's selection, hot-reloaded.
+        A language_lock pins it: forced language, no per-segment detection."""
+        lock = locked_language()
+        if lock:
+            return lock, False
         return decode_language_opts(settings.get("languages") or [])
+
+    @property
+    def partial_language(self) -> str | None:
+        """This take's partials-derived language (the sticky tracker's pick),
+        or None while nothing confident has been seen. Read by the daemon
+        before the final decode to language-gate the carryover context — the
+        only pre-decode signal of what language the take is in."""
+        return self._partial_lang.language
 
     # ── Post-decode language validation (translation-flip guard) ───────────
 
@@ -377,6 +424,22 @@ class MlxEngine:
         import mlx_whisper
 
         self._mlx = mlx_whisper
+        # mlx-whisper's package __init__ re-exports the transcribe FUNCTION
+        # over the submodule of the same name (`from .transcribe import
+        # transcribe`), so the package attribute is not the module and
+        # `mlx_whisper.transcribe.ModelHolder` — the loaded model's home, the
+        # only route to a standalone language detection — raised
+        # AttributeError. That silently killed every detection here: language
+        # came back None, language_prob was None on every take (NULL lang_prob
+        # on every history row, 2026-11-13 forensics) and the whole take was
+        # left to mlx-whisper's own first-30 s in-decode detection — the
+        # wholesale-translation flip. importlib resolves the actual module.
+        try:
+            self._mlxt: ModuleType | None = importlib.import_module(
+                "mlx_whisper.transcribe"
+            )
+        except Exception:
+            self._mlxt = None  # no detection surface; in-decode detection takes over
         name = model or settings.get("mlx_model") or MLX_MODEL
         # Load once. The library's own holder reloads on every call when the
         # caller passes a different dtype; pinning fp16 here matches the CUDA
@@ -396,19 +459,27 @@ class MlxEngine:
     def reset_partial_language(self) -> None:
         self._partial_lang.reset()
 
-    def _language(self, pcm: np.ndarray) -> tuple[str | None, float | None]:
-        """(language, detection prob) for this buffer.
+    @property
+    def partial_language(self) -> str | None:
+        """This take's partials-derived language (the sticky tracker's pick),
+        or None while nothing confident has been seen. Read by the daemon
+        before the final decode to language-gate the carryover context — the
+        only pre-decode signal of what language the take is in."""
+        return self._partial_lang.language
 
-        One selected language is forced. Zero or several: detect on this
-        buffer, then the sticky tracker holds the pick so one noisy window
-        cannot flip the preview. A failed detection keeps the tracker's
-        current language and reports no probability.
+    def _detect(self, pcm: np.ndarray) -> tuple[str | None, float | None]:
+        """Raw (language, prob) detection on this buffer — no tracker, no lock.
+
+        One encoder pass on the pad_or_trim'd mel: the first ~30 s of the
+        buffer decide (the detector sees one window). Shared by the final's
+        own whole-buffer detection and the per-segment flip validation.
+        Restricted to the user's selected languages via `pick_language`; a
+        failed detection reports (None, None) rather than crashing a take.
         """
-        language, _multilingual = decode_language_opts(settings.get("languages") or [])
-        if language is not None:
-            return language, None
+        if self._mlxt is None:
+            return None, None
         try:
-            model = self._mlx.transcribe.ModelHolder.model
+            model = self._mlxt.ModelHolder.model
             mel = self._mlx.audio.log_mel_spectrogram(
                 pcm, n_mels=model.dims.n_mels, padding=self._mlx.audio.N_SAMPLES
             )
@@ -416,9 +487,45 @@ class MlxEngine:
             _, probs = model.detect_language(window)
             pairs = [(lang, float(prob)) for lang, prob in dict(probs).items()]
         except Exception:
+            return None, None
+        return pick_language(pairs, settings.get("languages") or [])
+
+    def _language(
+        self, pcm: np.ndarray, *, final: bool = False
+    ) -> tuple[str | None, float | None]:
+        """(language, detection prob) for this buffer.
+
+        The language_lock or a single selected language forces the pick —
+        no detection at all. Zero or several selected: detect on this buffer.
+        A PARTIAL feeds the sticky tracker, so one noisy window cannot flip
+        the preview. The FINAL decode owns its language: its own whole-buffer
+        detection wins whenever it is CONFIDENT, even against the state the
+        partials' tracker locked — two flaky windows during noisy partials
+        must not decide a 154 s take (2026-11-13 forensics). An unconfident
+        detection defers to the tracker: stickier than one doubtful read.
+        """
+        forced = self._forced_language()
+        if forced is not None:
+            return forced, None
+        detected, prob = self._detect(pcm)
+        if final:
+            if (
+                detected is not None
+                and prob is not None
+                and prob >= PARTIAL_LANG_CONFIDENCE
+            ):
+                return detected, prob
             return self._partial_lang.language, None
-        lang, prob = pick_language(pairs, settings.get("languages") or [])
-        return self._partial_lang.update(lang, prob), prob
+        return self._partial_lang.update(detected, prob), prob
+
+    def _forced_language(self) -> str | None:
+        """The decode language configuration pins (language_lock, or exactly
+        one selected language), or None when the take is auto/multi-detected."""
+        lock = locked_language()
+        if lock:
+            return lock
+        language, _multilingual = decode_language_opts(settings.get("languages") or [])
+        return language
 
     def _decode(
         self,
@@ -444,15 +551,104 @@ class MlxEngine:
         self.last_segments = result.get("segments") or []
         return result
 
+    # ── Post-decode language validation (translation-flip guard) ───────────
+    # Mirrors GpuEngine._validate_and_correct_segments, adapted to mlx-whisper's
+    # dict-based segments: the library conditions the WHOLE buffer on one
+    # language (no per-segment `multilingual`), so a confident wrong detection
+    # on the first ~30 s turned a 154 s all-English take into French —
+    # wholesale translation, not mishearing (2026-11-13 forensics). Where
+    # GpuEngine reads each segment's language off the decode itself, here the
+    # flip check is a fresh detection per segment, gated on the shared
+    # PARTIAL_LANG_CONFIDENCE floor so a short/noisy chunk's flaky detection
+    # cannot *cause* a flip while hunting one.
+
+    def _validate_and_correct_segments(
+        self, result: dict, language: str | None, audio: np.ndarray
+    ) -> None:
+        """Detect and fix segment-level translation flips, in place.
+
+        Each segment's audio chunk is re-detected; one whose confident
+        language is outside the user's selection and ≠ the take's dominant
+        language was decoded in translator mode and is re-encoded with the
+        dominant language forced. A forced decode needs no validation (the
+        conditioning token is the thing that flips; re-encoding with the same
+        forced language would reproduce the same text), so this only runs on
+        auto/multi-selected takes. Failures keep the original — a correction
+        must never cost the take.
+        """
+        if self._mlxt is None:
+            return
+        segments = result.get("segments") or []
+        dominant = result.get("language") or language
+        if not segments or not dominant:
+            return
+        selected = settings.get("languages") or []
+        sel_set = set(selected) if selected else None
+        if sel_set is not None and dominant not in sel_set:
+            # The dominant detection itself is unselected (auto mode picked
+            # some third language): re-encoding toward it would force exactly
+            # the language the user didn't ask for — keep every segment.
+            return
+        corrected = False
+        for seg in segments:
+            start_s = float(seg.get("start") or 0.0)
+            end_s = float(seg.get("end") or 0.0)
+            chunk = audio[int(start_s * SAMPLE_RATE) : int(end_s * SAMPLE_RATE)]
+            if chunk.size < SAMPLE_RATE // 100:  # too short to decode (~0.01 s)
+                continue
+            seg_lang, seg_prob = self._detect(prepare_pcm(chunk))
+            if (
+                seg_lang is None
+                or seg_prob is None
+                or seg_prob < PARTIAL_LANG_CONFIDENCE
+            ):
+                continue
+            flipped = (
+                (seg_lang not in sel_set and seg_lang != dominant)
+                if sel_set is not None
+                else seg_lang != dominant
+            )
+            if not flipped:
+                continue
+            try:
+                re_encode = self._mlx.transcribe(
+                    prepare_pcm(chunk),
+                    path_or_hf_repo=self._repo,
+                    verbose=None,
+                    fp16=True,
+                    temperature=0.0,
+                    condition_on_previous_text=False,
+                    language=dominant,
+                )
+                text = (re_encode.get("text") or "").strip()
+                if text:
+                    seg["text"] = text
+                    corrected = True
+            except Exception:
+                pass  # keep original on re-encode failure
+        if corrected:
+            # Keep the dict's text in step with the segments (self.last_segments
+            # shares this list, so the file path sees the correction too).
+            result["text"] = " ".join(
+                s.get("text", "").strip() for s in segments
+            ).strip()
+
     def transcribe(
         self, audio: np.ndarray, context: str | None = None
     ) -> Transcription:
         if audio.size == 0:
             return Transcription("")
-        language, prob = self._language(audio)
+        language, prob = self._language(prepare_pcm(audio), final=True)
         result = self._decode(
             audio, context=context, word_timestamps=True, language=language
         )
+        # Post-decode language validation: fix segment-level translation flips.
+        # Skipped when configuration FORCED the language (lock / single
+        # selection): the conditioning token is the thing that flips, and
+        # re-encoding with the same forced language would reproduce the same
+        # text. Still runs when the take's language came from detection.
+        if self._forced_language() is None:
+            self._validate_and_correct_segments(result, language, audio)
         return Transcription(
             (result.get("text") or "").strip(),
             language=result.get("language") or language,
@@ -463,7 +659,7 @@ class MlxEngine:
     def transcribe_partial(self, audio: np.ndarray) -> str:
         if audio.size == 0:
             return ""
-        language, _prob = self._language(audio)
+        language, _prob = self._language(prepare_pcm(audio), final=False)
         result = self._decode(
             audio, context=None, word_timestamps=False, language=language
         )
@@ -537,11 +733,26 @@ class CpuPartialsEngine:
     def reset_partial_language(self) -> None:
         self._partial_lang.reset()
 
+    def _decode_language_opts(self) -> tuple[str | None, bool]:
+        """(language, multilingual) from the user's selection, hot-reloaded.
+        A language_lock pins it, same as the GPU rung."""
+        lock = locked_language()
+        if lock:
+            return lock, False
+        return decode_language_opts(settings.get("languages") or [])
+
+    @property
+    def partial_language(self) -> str | None:
+        """This take's partials-derived language (the sticky tracker's pick),
+        or None while nothing confident has been seen. Read by the daemon
+        before the final decode to language-gate the carryover context."""
+        return self._partial_lang.language
+
     def transcribe_partial(self, audio: np.ndarray) -> str:
         if audio.size == 0:
             return ""
         pcm = prepare_pcm(audio)
-        language, _multilingual = decode_language_opts(settings.get("languages") or [])
+        language, _multilingual = self._decode_language_opts()
         prob: float | None = None
         if language is None:
             # Same translation-flip guard as the GPU partial path (see
@@ -610,6 +821,23 @@ class _CpuPartialsMixin:
         if self._partials is not None:
             self._partials.reset_partial_language()
 
+    @property
+    def partial_language(self) -> str | None:
+        """The small partials model's sticky language for this take, or None
+        (nothing built / nothing confident yet). Read by the daemon before the
+        final decode to language-gate the carryover context — never builds the
+        small model just to answer."""
+        return self._partials.partial_language if self._partials is not None else None
+
+    def _decode_language_opts(self) -> tuple[str | None, bool]:
+        """(language, multilingual) from the user's selection, hot-reloaded.
+        A language_lock pins it. (The CPU final engines take no per-segment
+        `multilingual`; the tuple is read for its language half.)"""
+        lock = locked_language()
+        if lock:
+            return lock, False
+        return decode_language_opts(settings.get("languages") or [])
+
     def transcribe_partial(self, audio: np.ndarray) -> str:
         if self._partials_failed or not settings.get("cpu_partials_enabled"):
             return ""
@@ -637,7 +865,10 @@ class QwenCpuEngine(_CpuPartialsMixin):
         self, audio: np.ndarray, context: str | None = None
     ) -> Transcription:
         # context is GPU-only (the qwen binary takes no prompt); accepted for a
-        # uniform engine interface, ignored here (#18).
+        # uniform engine interface, ignored here (#18). Same for the
+        # language_lock: the binary has no language argument, so the lock can
+        # only reach this rung's partials (the small model honours it) — the
+        # qwen final stays auto-detect, the documented ceiling of this rung.
         if audio.size == 0:
             return Transcription("")
         # Close the temp file before writing/reading it by name: Windows forbids
@@ -747,7 +978,7 @@ class WhisperCppEngine(_CpuPartialsMixin):
         if audio.size == 0:
             return Transcription("")
         pcm = prepare_pcm(audio)
-        language, _multilingual = decode_language_opts(settings.get("languages") or [])
+        language, _multilingual = self._decode_language_opts()
         # whisper.cpp has no per-segment `multilingual` flag (that's a
         # faster-whisper extension), so we can't follow a mid-sentence switch the
         # way the GPU does. "auto" lets it detect per decode (the best this binding
@@ -891,6 +1122,14 @@ class ResilientEngine:
         if self._on_cpu:
             return self._cpu_engine().partial_window_s
         return PARTIAL_WINDOW_S
+
+    @property
+    def partial_language(self) -> str | None:
+        """The live backend's partials-derived language, or None. Read-only by
+        construction: an unbuilt backend has no sticky state to read, and we
+        never construct one just to answer (the CPU engine is heavy, lazy)."""
+        target = self._cpu if self._on_cpu else self._gpu
+        return getattr(target, "partial_language", None) if target else None
 
     def transcribe(
         self, audio: np.ndarray, context: str | None = None

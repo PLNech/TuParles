@@ -379,6 +379,40 @@ def test_empty_final_with_partial_recovers(monkeypatch):
     assert bridge.recovered.emits == [("Le partiel visible",)]
 
 
+def test_finish_gates_carryover_by_language(monkeypatch):
+    """The carryover only rides into a take in the SAME language (2026-11-13:
+    a French mistranslation snowballed into the next English take through this
+    hint). The take's side of the comparison is the pre-decode signal: here
+    the engine's partials-derived language."""
+
+    contexts = []
+
+    class _Eng:
+        partial_language = "en"  # this take's partials detected English
+
+        def transcribe(self, audio, context=None):
+            contexts.append(context)
+            return Transcription("hello there", language="en", language_prob=0.9)
+
+    monkeypatch.setattr(daemon_mod, "deliver", lambda *a, **k: None)
+    monkeypatch.setattr(daemon_mod.history, "record", lambda *a, **k: None)
+    monkeypatch.setattr(daemon_mod.takes, "save_take", lambda *a, **k: None)
+    monkeypatch.setattr(daemon_mod, "postprocess", lambda text, **k: text)
+    bridge = _Bridge()
+    c = _controller(_Eng(), _Recorder(recording=False), bridge)
+    c._last_delivered = "phrase précédente"
+    c._last_delivered_t = time.monotonic()
+    c._last_delivered_lang = "fr"
+    c._finish(_take())
+    assert contexts[-1] is None  # French tail into an English take: dropped
+    # The delivered language was remembered — the next take compares against it.
+    assert c._last_delivered_lang == "en"
+    c._finish(_take())
+    # Same language: it rides (the tail now naturally being the previous
+    # take's own delivery, recorded with its language).
+    assert contexts[-1] == "hello there"
+
+
 # ── backend-shift toast (#27) ───────────────────────────────────────────────
 
 

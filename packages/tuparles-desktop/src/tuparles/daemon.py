@@ -53,7 +53,7 @@ from tuparles.delivery import (
     execute_command,
     to_clipboard,
 )
-from tuparles.engine import carryover_context, load_engine
+from tuparles.engine import carryover_context, load_engine, locked_language
 from tuparles.pipeline import postprocess, preview
 from tuparles.preprocess import compress_speech, trim_silence
 
@@ -144,6 +144,10 @@ class Controller(QObject):
         # worker, so the next take starts the moment stop() returns (#14).
         self._last_delivered = ""  # last delivered text + when, for onset
         self._last_delivered_t = 0.0  # context-carryover into the next take (#18)
+        # The language of that delivery — the carryover's language gate reads
+        # it (a French mistranslation must not bias the next English take,
+        # 2026-11-13 forensics).
+        self._last_delivered_lang: str | None = None
         # The decode queue (#14): stop() enqueues a _QueuedTake and re-arms
         # capture immediately; one persistent worker drains it in order so each
         # take's decode + delivery can lag behind the next take's capture — the
@@ -542,6 +546,23 @@ class Controller(QObject):
             print(f"rescue failed ({str(exc)[:80]}); keeping original")
         return text, result, None
 
+    def _take_language(self) -> str | None:
+        """The language the in-flight take will decode in, as far as it is
+        knowable BEFORE the final decode — the carryover gate's other half.
+
+        Priority: the language_lock, then a single selected language (both pin
+        the decode structurally), then the partials' sticky detection for THIS
+        take — the engine has been previewing the same audio, so its tracker
+        is the only pre-decode signal in auto/multi mode. None when nothing
+        pins it, and the gate then drops the carryover (in doubt, drop)."""
+        lock = locked_language()
+        if lock:
+            return lock
+        selected = settings.get("languages") or []
+        if len(selected) == 1:
+            return str(selected[0]).lower()
+        return getattr(self._engine, "partial_language", None)
+
     def _finish(self, take: _QueuedTake) -> None:
         audio, stop_s = take.audio, take.stop_s
         try:
@@ -557,6 +578,12 @@ class Controller(QObject):
                 enabled=bool(settings.get("context_carryover")),
                 window_s=float(settings.get("context_carryover_window_s")),
                 max_chars=int(settings.get("context_carryover_max_chars")),
+                # Language gate (2026-11-13): the tail only rides into a take
+                # decoded in the SAME language — a mismatched or unknowable
+                # language drops the hint (a poisoned carryover biases a whole
+                # take; a lost one costs an onset fumble at worst).
+                carried_lang=self._last_delivered_lang,
+                take_lang=self._take_language(),
             )
             t_lock = time.monotonic()
             with self._engine_lock:
@@ -594,8 +621,10 @@ class Controller(QObject):
                 self._deliver(text, take.target, take.seq)
                 deliver_s = time.monotonic() - t1
                 mn_delta = mapping_canary.count() - mn0
-                # Remember for the next take's onset carryover (#18).
+                # Remember for the next take's onset carryover (#18) — text,
+                # and the language the carryover gate compares against.
                 self._last_delivered = text
+                self._last_delivered_lang = result.language
                 self._last_delivered_t = time.monotonic()
                 audio_s = audio.size / SAMPLE_RATE
                 # `from Xs` names the pre-trim length when the silence trim fired

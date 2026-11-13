@@ -3,6 +3,10 @@
 The real Metal decode is a bench, not a unit test: it needs the weights and
 the GPU. Here the contract is what the daemon sees — a Transcription, a
 partial string, and load_engine picking MLX on a Mac that has the package.
+The language surface (detection, sticky partials, per-segment flip validation)
+is exercised through a fake `mlx_whisper.transcribe` MODULE — the real package
+re-exports the transcribe *function* over the submodule's name, which is
+exactly the trap that killed language detection (2026-11-13 forensics).
 """
 
 import sys
@@ -19,10 +23,22 @@ from tuparles.transcription import Transcription
 class _FakeMlx:
     """Stands in for mlx_whisper. Records the kwargs of the last transcribe."""
 
-    def __init__(self, text="bonjour fan out", language="fr"):
+    def __init__(
+        self,
+        text="bonjour fan out",
+        language="fr",
+        segments=None,
+        reencode=None,
+        reencode_language=None,
+    ):
         self.calls = []
         self._text = text
         self._language = language
+        self._segments = segments
+        # When a decode arrives with `reencode_language` forced (the flip
+        # guard's re-encode pass), return `reencode` instead of the canned take.
+        self._reencode = reencode
+        self._reencode_language = reencode_language
         self.transcribe = self._transcribe
         self.audio = types.SimpleNamespace(
             N_SAMPLES=480000,
@@ -33,12 +49,24 @@ class _FakeMlx:
 
     def _transcribe(self, audio, **kwargs):
         self.calls.append(kwargs)
-        return {
-            "text": self._text,
-            "language": self._language,
-            "segments": [
+        # The flip guard's re-encode pass is the one decode without
+        # word_timestamps, forced to reencode_language.
+        if self._reencode is not None and (
+            "word_timestamps" not in kwargs
+            and kwargs.get("language") == self._reencode_language
+        ):
+            return {
+                "text": self._reencode,
+                "language": self._reencode_language,
+                "segments": [{"text": self._reencode, "words": []}],
+            }
+        segments = self._segments
+        if segments is None:
+            segments = [
                 {
                     "text": self._text,
+                    "start": 0.0,
+                    "end": 1.0,
                     "words": [
                         {"word": "bonjour", "start": 0.0, "end": 0.4},
                         {
@@ -49,13 +77,39 @@ class _FakeMlx:
                         },
                     ],
                 }
-            ],
+            ]
+        return {
+            "text": self._text,
+            # Real mlx-whisper echoes the language it was CONDITIONED on (the
+            # `language` kwarg), falling back to its own detection when None.
+            "language": kwargs.get("language") or self._language,
+            "segments": segments,
         }
 
 
-def _engine(monkeypatch, fake):
+def _install_detector(monkeypatch, readings):
+    """Register a fake mlx_whisper.transcribe MODULE whose model hands out the
+    given per-call detection readings (the last one repeats). Returns it."""
+    queue = list(readings) or [{}]
+
+    def detect_language(_window):
+        probs = queue.pop(0) if len(queue) > 1 else queue[0]
+        return None, dict(probs)
+
+    model = types.SimpleNamespace(
+        dims=types.SimpleNamespace(n_mels=80), detect_language=detect_language
+    )
+    module = types.SimpleNamespace(ModelHolder=types.SimpleNamespace(model=model))
+    monkeypatch.setitem(sys.modules, "mlx_whisper.transcribe", module)
+    return module
+
+
+def _engine(monkeypatch, fake, readings=None):
     monkeypatch.setitem(sys.modules, "mlx_whisper", fake)
     monkeypatch.setattr(engine.settings, "get", lambda key: None)
+    # Installed BEFORE construction: the engine binds the transcribe module at
+    # __init__ (the same resolution the real mlx_whisper needs).
+    _install_detector(monkeypatch, readings or [{}])  # no signal by default
     return MlxEngine(model="mlx-community/whisper-large-v3-turbo")
 
 
@@ -96,6 +150,144 @@ def test_empty_audio_skips_the_model(monkeypatch):
 def test_words_without_text_are_dropped():
     words = _words_from_mlx([{"words": [{"word": ""}, {"word": "ok", "start": 1.0}]}])
     assert [w.text for w in words] == ["ok"]
+
+
+# ── language: detection, sticky partials, the final's own vote ──────────────
+
+
+def test_final_confident_detection_wins_over_sticky(monkeypatch):
+    """The final decode owns its language: a confident whole-buffer detection
+    beats the state noisy partials locked in (2026-11-13 forensics)."""
+    fake = _FakeMlx(language="fr")
+    eng = _engine(monkeypatch, fake, readings=[{"en": 0.9, "fr": 0.1}])
+    eng._partial_lang.update("fr", 0.95)  # the partials locked the take French
+    out = eng.transcribe(np.zeros(16_000, dtype=np.int16))
+    assert fake.calls[-1]["language"] == "en"
+    assert out.language == "en"
+    assert out.language_prob == pytest.approx(0.9)
+
+
+def test_final_unconfident_detection_defers_to_sticky(monkeypatch):
+    """Below the shared confidence floor one doubtful read is not a vote:
+    the tracker's stickier pick conditions the final."""
+    fake = _FakeMlx(language="fr")
+    eng = _engine(monkeypatch, fake, readings=[{"en": 0.5, "fr": 0.3}])
+    eng._partial_lang.update("fr", 0.95)
+    out = eng.transcribe(np.zeros(16_000, dtype=np.int16))
+    assert fake.calls[-1]["language"] == "fr"
+    assert out.language == "fr"
+    assert out.language_prob is None  # honest: no confident prob to report
+
+
+def test_partial_still_feeds_the_sticky_tracker(monkeypatch):
+    fake = _FakeMlx(text="en cours", language="fr")
+    eng = _engine(monkeypatch, fake, readings=[{"fr": 0.9}])
+    assert eng.transcribe_partial(np.zeros(16_000, dtype=np.int16)) == "en cours"
+    assert fake.calls[-1]["language"] == "fr"
+    assert eng.partial_language == "fr"  # the daemon's carryover gate reads this
+
+
+def test_take_level_language_prob_flows(monkeypatch):
+    """lang_prob on the history row comes from THIS detection — it used to be
+    NULL on every MLX take (the detection surface never resolved)."""
+    fake = _FakeMlx(language="en")
+    eng = _engine(monkeypatch, fake, readings=[{"en": 0.83, "fr": 0.05}])
+    out = eng.transcribe(np.zeros(16_000, dtype=np.int16))
+    assert out.language == "en"
+    assert out.language_prob == pytest.approx(0.83)
+
+
+# ── per-segment flip validation ──────────────────────────────────────────────
+
+
+def test_flipped_segment_is_re_encoded(monkeypatch):
+    """A segment confidently decoded in a language outside the selection and
+    ≠ the take's dominant is translator-mode output: re-encode it forced."""
+    fake = _FakeMlx(
+        text="hello world",
+        language="en",
+        segments=[
+            {"text": "hello world", "start": 0.0, "end": 1.0, "words": []},
+            {"text": "你好世界", "start": 1.0, "end": 2.0, "words": []},
+        ],
+        reencode="hello again",
+        reencode_language="en",
+    )
+    # Readings: the take (en), segment 0 (en, correct), segment 1 (zh, flipped).
+    eng = _engine(monkeypatch, fake, readings=[{"en": 0.9}, {"en": 0.9}, {"zh": 0.9}])
+    out = eng.transcribe(np.zeros(32_000, dtype=np.int16))
+    assert out.text == "hello world hello again"
+    assert fake.calls[-1]["language"] == "en"
+    # The words were rebuilt from the corrected segments too.
+    assert [w.text for w in out.words] == []
+
+
+def test_unselected_dominant_never_re_encodes(monkeypatch):
+    """Auto mode picked a language outside the user's selection: re-encoding
+    toward it would force exactly the language the user didn't ask for."""
+    fake = _FakeMlx(
+        text="texto",
+        language="es",
+        segments=[{"text": "texto", "start": 0.0, "end": 1.0, "words": []}],
+        reencode="should not happen",
+        reencode_language="es",
+    )
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["fr", "en"] if key == "languages" else None
+    )
+    eng = _engine(monkeypatch, fake, readings=[{"zh": 0.9}])
+    out = eng.transcribe(np.zeros(16_000, dtype=np.int16))
+    assert out.text == "texto"  # untouched
+    assert len(fake.calls) == 2  # warmup + take; no re-encode pass
+
+
+def test_reencode_failure_keeps_original(monkeypatch):
+    """A failed correction must never cost the take: keep the original."""
+    fake = _FakeMlx(
+        text="hello world 你好世界",
+        language="en",
+        segments=[
+            {"text": "hello world 你好世界", "start": 0.0, "end": 1.0, "words": []}
+        ],
+    )
+    # Readings: the take (en, conditions the decode), the segment (zh → flip).
+    eng = _engine(monkeypatch, fake, readings=[{"en": 0.85}, {"zh": 0.9}])
+    # The re-encode pass is the one decode without word_timestamps — model the
+    # Metal wedge there and prove the original survives.
+    original = fake._transcribe
+
+    def boom(audio, **kwargs):
+        if "word_timestamps" not in kwargs:
+            raise RuntimeError("metal wedged")
+        return original(audio, **kwargs)
+
+    fake.transcribe = boom
+    out = eng.transcribe(np.zeros(16_000, dtype=np.int16))
+    assert out.text == "hello world 你好世界"
+
+
+def test_forced_language_skips_detection_and_validation(monkeypatch):
+    """The lock pins the decode with NO detection and NO validation pass —
+    a structural interlock, not a confidence score."""
+    fake = _FakeMlx(language="en")
+    eng = _engine(monkeypatch, fake)  # binds the default (empty) detector
+
+    def detect_boom(_window):
+        raise AssertionError("detection must be bypassed under a lock")
+
+    # Booby-trap the bound module: any detection call fails the test.
+    eng._mlxt.ModelHolder.model.detect_language = detect_boom
+    monkeypatch.setattr(
+        engine.settings,
+        "get",
+        lambda key: {"language_lock": "en", "languages": ["fr", "en"]}.get(key),
+    )
+    out = eng.transcribe(np.zeros(16_000, dtype=np.int16))
+    assert out.language == "en"
+    assert out.language_prob is None  # forced: no detection, no prob
+
+
+# ── the chooser ──────────────────────────────────────────────────────────────
 
 
 def test_load_engine_picks_mlx_on_mac(monkeypatch):
