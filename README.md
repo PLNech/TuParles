@@ -429,6 +429,17 @@ appends the keepers. You approve every word — suggestions never auto-apply,
 because a glossary that grows on its own is just autocorrect with extra
 steps. Changes take effect on the next take, no restart.
 
+Your glossary rides first, and a **curated tech lexicon** fills what's left
+of the prompt budget: a versioned list of 326 tech terms (AI labs, companies,
+products, dev jargon, French tech) that ships with the app and fixes the
+shared mishears — "Algolier" → Algolia, "GORUCK" → Grok, "Huggie Place" →
+Hugging Face. It's bias-only (it nudges decoding, it never rewrites your
+text) and on by default; untick `tech_lexicon` in `settings.json` to turn it
+off. Contributions welcome at
+[`data/lexicon/tech_lexicon.json`](data/lexicon/tech_lexicon.json) — see
+[docs/research/2026-11-13-tech-lexicon-config-as-code.md](docs/research/2026-11-13-tech-lexicon-config-as-code.md)
+for how the list is curated and reseeded.
+
 ## CLI
 
 ```bash

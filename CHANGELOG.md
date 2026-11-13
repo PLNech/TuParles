@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — the lexicon sprint
+
+### Added
+- **A curated tech lexicon biases decoding toward the right spellings.**
+  The recurring proper-noun mishears ("Algolier" for Algolia, "GORUCK" for
+  Grok, "Huggie Place" for Hugging Face) now meet a versioned lexicon of
+  326 tech terms — AI labs, companies, products, dev jargon, French tech —
+  folded into the `initial_prompt` as advisory context, bias-only: it nudges
+  decoding, it never rewrites a landed transcript. Config as code: the seed
+  source `data/lexicon/tech_lexicon.json` is the only truth; the runtime
+  artifact (`packages/tuparles-core/src/tuparles/data/tech_lexicon.txt`) is
+  rendered and ONLY writable by `scripts/reseed_lexicon.py`, which validates
+  strictly (schema, categories, cross-category duplicates, sloppy terms) and
+  renders deterministically — `--check` enforces freshness, and a pytest pin
+  keeps the checked-in artifact honest. The prompt budget is now layered:
+  your personal `vocab.txt` wins it first (never trimmed, rides at the
+  tail), then the built-in command seed, then the curated lexicon (trimmed
+  from its tail only after the machine-mined auto-seeds have yielded), so
+  the most-trusted terms survive Whisper's ~224-token tail-keep. Behind a
+  new `tech_lexicon` setting, default on, independent of `dictseed_bias`
+  (static curated intent, not the dynamic feed); a missing/empty artifact is
+  a byte-identical no-op. Design notes:
+  docs/research/2026-11-13-tech-lexicon-config-as-code.md.
+
 ## 0.5.2 — 2026-11-01 · the Mac sprint
 
 ### Added
