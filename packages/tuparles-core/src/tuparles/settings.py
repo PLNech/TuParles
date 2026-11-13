@@ -38,6 +38,14 @@ _DEFAULTS: dict[str, object] = {
     # so it spells your symbols right. Advisory only (never forces a decode), so
     # default on; the conservative post-correct is a separate gated step (#69).
     "dictseed_bias": True,
+    # Curated tech lexicon (config-as-code): fold the versioned lexicon of tech
+    # terms (data/lexicon/tech_lexicon.json → rendered artifact, reseeded by
+    # scripts/reseed_lexicon.py) into Whisper's initial_prompt, after your
+    # personal vocab.txt in budget priority. Fixes the recurring proper-noun
+    # mishears ('Algolier' → Algolia, 'GORUCK' → Grok). Advisory only — it
+    # biases decoding, it never rewrites a landed transcript — so default on,
+    # like every bias feed. A missing/empty artifact is a silent no-op.
+    "tech_lexicon": True,
     # Spoken slashes (#53): every spoken "slash" → "/" (a path separator), with a
     # command ontology that canonicalises known names ("slash pré compact" →
     # "/pre-compact"). `slash_commands` extends that ontology with your own (a

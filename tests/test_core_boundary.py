@@ -35,6 +35,7 @@ CORE_MODULES = [
     "tuparles.config_core",
     "tuparles.transcription",
     "tuparles.data.postprocess",
+    "tuparles.data.tech_lexicon",
     "tuparles.pipeline",
     "tuparles.punctuation",
     "tuparles.lexicon",

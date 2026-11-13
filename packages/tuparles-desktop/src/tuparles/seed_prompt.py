@@ -10,6 +10,13 @@ harness first (#69), per "a wrong autocorrect is worse than a visible mishear".
 Whisper keeps only the LAST ~224 tokens of the prompt, so the curated manual
 glossary goes at the TAIL — if the combined list overflows, your hand-picked
 words survive and the auto-seeds are what get truncated.
+
+The curated tech lexicon (config-as-code artifact, `tuparles.data.tech_lexicon`)
+rides between the auto-seeds and the protected tail: it is hand-vetted and
+versioned, so it outranks the machine-mined codebase seeds (trimmed first) but
+never displaces your personal vocab.txt or the command seed. Its own gate is
+`tech_lexicon`, independent of `dictseed_bias` — like the manual glossary, it
+is static curated intent, not the dynamic feed.
 """
 
 from __future__ import annotations
@@ -18,6 +25,7 @@ import json
 
 from tuparles import settings
 from tuparles.config import REPO_ROOT, VOCAB_FILE
+from tuparles.data import tech_lexicon as curated_lexicon_data
 
 # initial_prompt has a ~224-token budget shared with the glossary; cap the
 # auto-seeds so a big codebase can't crowd out the manual terms.
@@ -80,27 +88,44 @@ def _seed_surfaces(limit: int = _SEED_LIMIT) -> list[str]:
     return [s["surface"] for s in seeds[:limit] if s.get("surface")]
 
 
+def _curated_lexicon() -> list[str]:
+    """The curated tech lexicon (config-as-code artifact), behind its own gate.
+
+    Independent of `dictseed_bias` on purpose: like the manual glossary, this
+    is static hand-vetted intent — the dynamic gate governs the machine-mined
+    codebase feed, not curated terms."""
+    if not bool(settings.get("tech_lexicon")):
+        return []
+    return list(curated_lexicon_data.TERMS)
+
+
 def initial_prompt(
     manual: list[str] | None = None,
     seeds: list[str] | None = None,
     commands: list[str] | None = None,
+    lexicon: list[str] | None = None,
     *,
     bias_enabled: bool | None = None,
 ) -> str | None:
     """`Glossaire : …` for Whisper, or None when there's nothing to bias toward.
 
-    Order: auto-seeds (trimmable) first, then the command seed, then the manual
-    glossary last — the tail wins Whisper's 224-token tail-keep and dedup, so the
-    hand-curated terms are the most protected. The command seed rides just ahead
-    of manual and, like it, is never trimmed by the budget (it's tiny and
-    measured). Args are injectable for tests; production passes none — pass
-    `commands=[]` to opt a test out of the built-in command seed.
+    Order: auto-seeds (trimmable) first, then the curated tech lexicon
+    (trimmable, but only after the auto-seeds are exhausted), then the command
+    seed, then the manual glossary last — the tail wins Whisper's 224-token
+    tail-keep and dedup, so the hand-curated terms are the most protected. The
+    command seed rides just ahead of manual and, like it, is never trimmed by
+    the budget (it's tiny and measured). Args are injectable for tests;
+    production passes none — pass `commands=[]` to opt a test out of the
+    built-in command seed, `lexicon=[]` out of the curated lexicon.
     """
     manual = _manual_glossary() if manual is None else list(manual)
+    lex = _curated_lexicon() if lexicon is None else list(lexicon)
     if bias_enabled is None:
         bias_enabled = bool(settings.get("dictseed_bias"))
     if not bias_enabled:
-        # bias off → no seeding at all, even if seeds/commands were passed
+        # bias off → no dynamic seeding at all, even if seeds/commands were
+        # passed; the curated lexicon rides on, gated only by `tech_lexicon`
+        # (static intent, same family as the manual glossary).
         seed_list: list[str] = []
         cmd_seed: list[str] = []
     else:
@@ -108,17 +133,26 @@ def initial_prompt(
         cmd_seed = COMMAND_SEED if commands is None else list(commands)
 
     manual_keys = {w.casefold() for w in manual}
-    fresh_seeds = [s for s in seed_list if s.casefold() not in manual_keys]
+    lex_keys = {w.casefold() for w in lex}
+    fresh_seeds = [
+        s
+        for s in seed_list
+        if s.casefold() not in manual_keys and s.casefold() not in lex_keys
+    ]
+    fresh_lex = [w for w in lex if w.casefold() not in manual_keys]
     protected = cmd_seed + manual  # never trimmed; manual at the very tail
 
-    # Trim auto-seeds (least-important first — they are ranked, so drop the
-    # tail) until the whole prompt fits the budget. The command seed and manual
-    # glossary are never dropped: they survive this trim and Whisper's own
-    # ~224-token tail-keep.
-    def _render(seeds: list[str]) -> str:
-        return f"Glossaire : {', '.join(seeds + protected)}."
+    # Trim until the whole prompt fits the budget, least-important first:
+    # machine-mined auto-seeds yield before the vetted curated lexicon; the
+    # command seed and manual glossary are never dropped — they survive this
+    # trim and Whisper's own ~224-token tail-keep.
+    def _render() -> str:
+        return f"Glossaire : {', '.join(fresh_seeds + fresh_lex + protected)}."
 
-    while fresh_seeds and len(_render(fresh_seeds)) > _PROMPT_CHAR_BUDGET:
-        fresh_seeds = fresh_seeds[:-1]
+    while (fresh_seeds or fresh_lex) and len(_render()) > _PROMPT_CHAR_BUDGET:
+        if fresh_seeds:
+            fresh_seeds.pop()
+        else:
+            fresh_lex.pop()
 
-    return _render(fresh_seeds) if (fresh_seeds or protected) else None
+    return _render() if (fresh_seeds or fresh_lex or protected) else None
