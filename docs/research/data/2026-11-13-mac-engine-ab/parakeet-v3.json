@@ -1,0 +1,2752 @@
+{
+  "engine": "parakeet-v3",
+  "model": "mlx-community/parakeet-tdt-0.6b-v3",
+  "initial_prompt": null,
+  "summary": {
+    "n": 152,
+    "n_real": 144,
+    "passes": 42,
+    "macro_wer": 0.57,
+    "latency_median_s": 0.091,
+    "latency_p95_s": 0.204,
+    "rtf_median": 0.026,
+    "buckets": {
+      "2s": {
+        "n": 20,
+        "latency_median_s": 0.065,
+        "latency_p95_s": 0.082,
+        "rtf_median": 0.03
+      },
+      "5s": {
+        "n": 102,
+        "latency_median_s": 0.089,
+        "latency_p95_s": 0.119,
+        "rtf_median": 0.026
+      },
+      "7s": {
+        "n": 22,
+        "latency_median_s": 0.113,
+        "latency_p95_s": 0.162,
+        "rtf_median": 0.023
+      },
+      "10s": {
+        "n": 4,
+        "latency_median_s": 0.204,
+        "latency_p95_s": 0.313,
+        "rtf_median": 0.017
+      },
+      "30s": {
+        "n": 4,
+        "latency_median_s": 0.6,
+        "latency_p95_s": 0.714,
+        "rtf_median": 0.02
+      }
+    }
+  },
+  "memory": {
+    "peak_rss_mb": 1133.7,
+    "metal_peak_mb": 2604.7,
+    "metal_cache_mb": 7129.6,
+    "metal_active_mb": 1235.7
+  },
+  "rows": [
+    {
+      "id": "anthropic-not-anthropy__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.48,
+      "decode_s": 0.085,
+      "rtf": 0.025,
+      "raw_decode": "To as dithanthropic, prompt cachet pass.",
+      "hypothesis": "To as dithanthropic, prompt cachet pass.",
+      "wer": 0.7778,
+      "passed": false,
+      "missing": [
+        "Anthropic"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "anthropic-not-anthropy__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.6,
+      "decode_s": 0.071,
+      "rtf": 0.027,
+      "raw_decode": "Do Ianthropic poca shoopa?",
+      "hypothesis": "Do Ianthropic poca shoopa?",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "Anthropic"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "anthropic-not-anthropy__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.98,
+      "decode_s": 0.091,
+      "rtf": 0.023,
+      "raw_decode": "2 as dit at anthropic, prompt cache u pass.",
+      "hypothesis": "2 as dit at anthropic, prompt cache u pass.",
+      "wer": 0.5556,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "anthropic-not-anthropy__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.6,
+      "decode_s": 0.066,
+      "rtf": 0.025,
+      "raw_decode": "Tu as dit anthropique, prononc cach\u00e9 ou pas ?",
+      "hypothesis": "Tu as dit anthropique, prononc cach\u00e9 ou pas?",
+      "wer": 0.3333,
+      "passed": false,
+      "missing": [
+        "Anthropic"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "apis-not-epiailles__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.13,
+      "decode_s": 0.102,
+      "rtf": 0.025,
+      "raw_decode": "To Q True Verless Temperatures Avict S API Sir Internet.",
+      "hypothesis": "To Q True Verless Temperatures Avict S API Sir Internet.",
+      "wer": 0.8,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "apis-not-epiailles__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.53,
+      "decode_s": 0.079,
+      "rtf": 0.022,
+      "raw_decode": "Tu peux tomber les temp\u00e9ratures avec des API sur Internet.",
+      "hypothesis": "Tu peux tomber les temp\u00e9ratures avec des API sur Internet.",
+      "wer": 0.1,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "apis-not-epiailles__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.57,
+      "decode_s": 0.087,
+      "rtf": 0.019,
+      "raw_decode": "Two Pew True verlus temperatures avec des API sur Internet.",
+      "hypothesis": "Two Pew True verlus temperatures avec des API sur Internet.",
+      "wer": 0.5,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "apis-not-epiailles__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.98,
+      "decode_s": 0.061,
+      "rtf": 0.021,
+      "raw_decode": "Tu peux trouver les temp\u00e9ratures avec des appis sur internet.",
+      "hypothesis": "Tu peux trouver les temp\u00e9ratures avec des appis sur internet.",
+      "wer": 0.1,
+      "passed": false,
+      "missing": [
+        "API"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "backend-frontend-react__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.16,
+      "decode_s": 0.08,
+      "rtf": 0.019,
+      "raw_decode": "The buggy STK backend, past hands the front end react.",
+      "hypothesis": "The buggy STK backend, past hands the front end react.",
+      "wer": 0.9,
+      "passed": false,
+      "missing": [
+        "frontend"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "backend-frontend-react__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.06,
+      "decode_s": 0.088,
+      "rtf": 0.029,
+      "raw_decode": "Le bugot\u00e9 backend, I'm not the photo react.",
+      "hypothesis": "Le bugot\u00e9 backend, I'm not the photo react.",
+      "wer": 0.8,
+      "passed": false,
+      "missing": [
+        "frontend"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "backend-frontend-react__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.57,
+      "decode_s": 0.092,
+      "rtf": 0.02,
+      "raw_decode": "Le bug est cate backend, pass danz le frontend react.",
+      "hypothesis": "Le bug est cate backend, pass danz le frontend react.",
+      "wer": 0.3,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "backend-frontend-react__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.78,
+      "decode_s": 0.077,
+      "rtf": 0.02,
+      "raw_decode": "Le bug est c\u00f4t\u00e9 back-end, pas dans le front-end React.",
+      "hypothesis": "Le bug est c\u00f4t\u00e9 back-end, pas dans le front-end React.",
+      "wer": 0.4,
+      "passed": false,
+      "missing": [
+        "backend",
+        "frontend"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "cache-not-cash__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.71,
+      "decode_s": 0.106,
+      "rtf": 0.028,
+      "raw_decode": "The cash ready that's peray, ill fout in Val Ider lacklay.",
+      "hypothesis": "The cash ready that's peray, ill fout in Val Ider lacklay.",
+      "wer": 1.2,
+      "passed": false,
+      "missing": [
+        "cache"
+      ],
+      "leaked": [
+        "cash"
+      ],
+      "error": null
+    },
+    {
+      "id": "cache-not-cash__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.13,
+      "decode_s": 0.08,
+      "rtf": 0.026,
+      "raw_decode": "Le cache-le direct, il faut pas valider la cl\u00e9.",
+      "hypothesis": "Le cache-le direct, il faut pas valider la cl\u00e9.",
+      "wer": 0.5,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "cache-not-cash__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.16,
+      "decode_s": 0.093,
+      "rtf": 0.022,
+      "raw_decode": "La Cache Riddis I expare, ill fout and thalider lacle.",
+      "hypothesis": "La Cache Riddis I expare, ill fout and thalider lacle.",
+      "wer": 0.9,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "cache-not-cash__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.11,
+      "decode_s": 0.07,
+      "rtf": 0.023,
+      "raw_decode": "Le cache redi a expir\u00e9, il faut invalider la cl\u00e9.",
+      "hypothesis": "Le cache redi a expir\u00e9, il faut invalider la cl\u00e9.",
+      "wer": 0.1,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ci-api-llm-gpu__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.89,
+      "decode_s": 0.093,
+      "rtf": 0.024,
+      "raw_decode": "Lassie I tournel app at LLMN local server TPU.",
+      "hypothesis": "Lassie I tournel app at LLMN local server TPU.",
+      "wer": 0.9231,
+      "passed": false,
+      "missing": [
+        "CI",
+        "API",
+        "LLM",
+        "GPU"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ci-api-llm-gpu__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.36,
+      "decode_s": 0.112,
+      "rtf": 0.033,
+      "raw_decode": "La s\u00e9rie Tunna Pejedule el elemento sz\u0171l\u00f6 z GPU.",
+      "hypothesis": "La s\u00e9rie Tunna Pejedule el elemento sz\u0171l\u00f6 z GPU.",
+      "wer": 0.8462,
+      "passed": false,
+      "missing": [
+        "CI",
+        "API",
+        "LLM"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ci-api-llm-gpu__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.76,
+      "decode_s": 0.111,
+      "rtf": 0.023,
+      "raw_decode": "La CI Turn Lapi et la L M N local Sir La Gpu.",
+      "hypothesis": "La CI Turn Lapi et la L M N local Sir La Gpu.",
+      "wer": 0.6923,
+      "passed": false,
+      "missing": [
+        "API",
+        "LLM"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ci-api-llm-gpu__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.26,
+      "decode_s": 0.08,
+      "rtf": 0.024,
+      "raw_decode": "La scie tourne la pie et le \u00e9l\u00e9ment local sur le jeu.",
+      "hypothesis": "La scie tourne la pie et le \u00e9l\u00e9ment local sur le jeu.",
+      "wer": 0.4615,
+      "passed": false,
+      "missing": [
+        "CI",
+        "API",
+        "LLM",
+        "GPU"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "commit-not-comite__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.52,
+      "decode_s": 0.095,
+      "rtf": 0.027,
+      "raw_decode": "Izon commit a the meket push sirlab branch feature.",
+      "hypothesis": "Izon commit a the meket push sirlab branch feature.",
+      "wer": 0.8,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "commit-not-comite__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.88,
+      "decode_s": 0.096,
+      "rtf": 0.033,
+      "raw_decode": "Fezakomiatomike poszudam off feature.",
+      "hypothesis": "Fezakomiatomike poszudam off feature.",
+      "wer": 0.9,
+      "passed": false,
+      "missing": [
+        "commit",
+        "push"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "commit-not-comite__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.23,
+      "decode_s": 0.095,
+      "rtf": 0.022,
+      "raw_decode": "Fize Un commit at Amiq et Push Sir Lab Ranch feature.",
+      "hypothesis": "Fize Un commit at Amiq et Push Sir Lab Ranch feature.",
+      "wer": 0.6,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "commit-not-comite__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.9,
+      "decode_s": 0.079,
+      "rtf": 0.027,
+      "raw_decode": "Fais un commis atomique et push sur la branche, Fitcha.",
+      "hypothesis": "Fais un commis atomique et push sur la branche, Fitcha.",
+      "wer": 0.2,
+      "passed": false,
+      "missing": [
+        "commit",
+        "feature"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "cout-not-coup__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.32,
+      "decode_s": 0.059,
+      "rtf": 0.025,
+      "raw_decode": "The problem, say plus look out.",
+      "hypothesis": "The problem, say plus look out.",
+      "wer": 0.8571,
+      "passed": false,
+      "missing": [
+        "co\u00fbt"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "cout-not-coup__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.0,
+      "decode_s": 0.094,
+      "rtf": 0.047,
+      "raw_decode": "Le probl\u00e8me, c'est plus le coup.",
+      "hypothesis": "Le probl\u00e8me, c'est plus le coup.",
+      "wer": 0.1429,
+      "passed": false,
+      "missing": [
+        "co\u00fbt"
+      ],
+      "leaked": [
+        "coup"
+      ],
+      "error": null
+    },
+    {
+      "id": "cout-not-coup__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.64,
+      "decode_s": 0.067,
+      "rtf": 0.025,
+      "raw_decode": "Le problem say plus le caut.",
+      "hypothesis": "Le problem say plus le caut.",
+      "wer": 0.5714,
+      "passed": false,
+      "missing": [
+        "co\u00fbt"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "cout-not-coup__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 1.86,
+      "decode_s": 0.057,
+      "rtf": 0.031,
+      "raw_decode": "Le probl\u00e8me, c'est plus le co\u00fbt.",
+      "hypothesis": "Le probl\u00e8me, c'est plus le co\u00fbt.",
+      "wer": 0.0,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "deploy-rollback-prod__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.22,
+      "decode_s": 0.118,
+      "rtf": 0.028,
+      "raw_decode": "La deploy empraga paytay, il fout roll act out the sweet.",
+      "hypothesis": "La deploy empraga paytay, il fout roll act out the sweet.",
+      "wer": 0.9167,
+      "passed": false,
+      "missing": [
+        "rollback",
+        "prod"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "deploy-rollback-prod__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.34,
+      "decode_s": 0.094,
+      "rtf": 0.028,
+      "raw_decode": "Le deploy a p\u00e9t\u00e9, il faut roll back to the suite.",
+      "hypothesis": "Le deploy a p\u00e9t\u00e9, il faut roll back to the suite.",
+      "wer": 0.5,
+      "passed": false,
+      "missing": [
+        "rollback",
+        "prod"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "deploy-rollback-prod__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.66,
+      "decode_s": 0.143,
+      "rtf": 0.031,
+      "raw_decode": "Le deploy en prod a pete, ill faut rollbeck taut de suite.",
+      "hypothesis": "Le deploy en prod a pete, ill faut rollbeck taut de suite.",
+      "wer": 0.3333,
+      "passed": false,
+      "missing": [
+        "rollback"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "deploy-rollback-prod__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.23,
+      "decode_s": 0.077,
+      "rtf": 0.024,
+      "raw_decode": "Le deux plan en prod a p\u00e9t\u00e9, il faut rollback tout de suite.",
+      "hypothesis": "Le deux plan en prod a p\u00e9t\u00e9, il faut rollback tout de suite.",
+      "wer": 0.1667,
+      "passed": false,
+      "missing": [
+        "deploy"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "dkim-dmarc-not-des-marques__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 5.28,
+      "decode_s": 0.15,
+      "rtf": 0.028,
+      "raw_decode": "G-Riswad S mails Delor D Kim, SPFUD Mark Prisk2 Z Jones.",
+      "hypothesis": "G-Riswad S mails Delor D Kim, SPFUD Mark Prisk2 Z Jones.",
+      "wer": 0.9286,
+      "passed": false,
+      "missing": [
+        "DKIM",
+        "SPF",
+        "DMARC"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "dkim-dmarc-not-des-marques__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.39,
+      "decode_s": 0.114,
+      "rtf": 0.026,
+      "raw_decode": "Je re\u00e7ois des mails d'Emerd Kim, SPF ou Mark presque tous les jours.",
+      "hypothesis": "Je re\u00e7ois des mails d'Emerd Kim, SPF ou Mark presque tous les jours.",
+      "wer": 0.2143,
+      "passed": false,
+      "missing": [
+        "DKIM",
+        "DMARC"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "dkim-dmarc-not-des-marques__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 6.2,
+      "decode_s": 0.239,
+      "rtf": 0.039,
+      "raw_decode": "G. Riswa des mails der Dekim, SPF U D Mark Prisque tous les Sures.",
+      "hypothesis": "G. Riswa des mails der Dekim, SPF U D Mark Prisque tous les Sures.",
+      "wer": 0.7143,
+      "passed": false,
+      "missing": [
+        "DKIM",
+        "DMARC"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "dkim-dmarc-not-des-marques__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.05,
+      "decode_s": 0.14,
+      "rtf": 0.035,
+      "raw_decode": "Je re\u00e7ois des mails d'erreur de Kim, Spe Foodmark presque tous les jours.",
+      "hypothesis": "Je re\u00e7ois des mails d'erreur de Kim, Spe Foodmark presque tous les jours.",
+      "wer": 0.2857,
+      "passed": false,
+      "missing": [
+        "DKIM",
+        "SPF",
+        "DMARC"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "fanout-not-fais-un-air__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.69,
+      "decode_s": 0.16,
+      "rtf": 0.034,
+      "raw_decode": "On this eight fan outless agents, say unbon example de parallelisme.",
+      "hypothesis": "On this eight fan outless agents, say unbon example de parallelisme.",
+      "wer": 0.7692,
+      "passed": false,
+      "missing": [
+        "fan out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "fanout-not-fais-un-air__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.81,
+      "decode_s": 0.121,
+      "rtf": 0.032,
+      "raw_decode": "C'est un bon eggnop de parall\u00e9lisme.",
+      "hypothesis": "C'est un bon eggnop de parall\u00e9lisme.",
+      "wer": 0.5385,
+      "passed": false,
+      "missing": [
+        "fan out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "fanout-not-fais-un-air__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 5.09,
+      "decode_s": 0.119,
+      "rtf": 0.023,
+      "raw_decode": "On des8 fan out les agents, se un bon exemple de parallelisme.",
+      "hypothesis": "On des8 fan out les agents, se un bon exemple de parallelisme.",
+      "wer": 0.3077,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "fanout-not-fais-un-air__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.18,
+      "decode_s": 0.085,
+      "rtf": 0.02,
+      "raw_decode": "On disait fan, \u00e0 outre les agents, c'est un bon exemple de parall\u00e9lisme.",
+      "hypothesis": "On disait fan, \u00e0 outre les agents, c'est un bon exemple de parall\u00e9lisme.",
+      "wer": 0.1538,
+      "passed": false,
+      "missing": [
+        "fan out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "gemini-not-gmini__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 1.91,
+      "decode_s": 0.052,
+      "rtf": 0.027,
+      "raw_decode": "The nouveau Gemini 3 Pro.",
+      "hypothesis": "The nouveau Gemini 3 Pro.",
+      "wer": 0.2,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "gemini-not-gmini__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 1.69,
+      "decode_s": 0.064,
+      "rtf": 0.038,
+      "raw_decode": "The nouveau jeu military to upload.",
+      "hypothesis": "The nouveau jeu military to upload.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "Gemini"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "gemini-not-gmini__piper-en",
+      "voice": "piper-en",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.32,
+      "decode_s": 0.053,
+      "rtf": 0.023,
+      "raw_decode": "Lenovo Gemini Three Pro.",
+      "hypothesis": "Lenovo Gemini Three Pro.",
+      "wer": 0.6,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "gemini-not-gmini__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 1.73,
+      "decode_s": 0.076,
+      "rtf": 0.044,
+      "raw_decode": "Le nouveau jeu Mini 3 Pro.",
+      "hypothesis": "Le nouveau jeu Mini 3 Pro.",
+      "wer": 0.4,
+      "passed": false,
+      "missing": [
+        "Gemini"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "haiku-not-aiku__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.6,
+      "decode_s": 0.129,
+      "rtf": 0.028,
+      "raw_decode": "CGMEX log haiku, G2 is 7% moins bon.",
+      "hypothesis": "CGMEX log haiku, G2 is 7% moins bon.",
+      "wer": 0.6,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "haiku-not-aiku__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.19,
+      "decode_s": 0.1,
+      "rtf": 0.031,
+      "raw_decode": "Si je m'\u00e9close v\u00e9cu, je suis 7 pour sans moi.",
+      "hypothesis": "Si je m'\u00e9close v\u00e9cu, je suis 7 pour sans moi.",
+      "wer": 0.6,
+      "passed": false,
+      "missing": [
+        "Haiku"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "haiku-not-aiku__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.9,
+      "decode_s": 0.111,
+      "rtf": 0.023,
+      "raw_decode": "C G. Metz Claude Heiku, G. Sui's 7% Moines Bon.",
+      "hypothesis": "C G. Metz Claude Heiku, G. Sui's 7% Moines Bon.",
+      "wer": 0.8,
+      "passed": false,
+      "missing": [
+        "Haiku"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "haiku-not-aiku__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.98,
+      "decode_s": 0.083,
+      "rtf": 0.028,
+      "raw_decode": "Si je m'\u00e9cl\u00f4t\u00e9 cul, je suis sept pour cent moins bon.",
+      "hypothesis": "Si je m'\u00e9cl\u00f4t\u00e9 cul, je suis sept pour cent moins bon.",
+      "wer": 0.6,
+      "passed": false,
+      "missing": [
+        "Haiku"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "highscore-survives__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.92,
+      "decode_s": 0.132,
+      "rtf": 0.034,
+      "raw_decode": "Welly day say on high scork one pute pardinger demand air verile.",
+      "hypothesis": "Welly day say on high scork one pute pardinger demand air verile.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "highscore"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "highscore-survives__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.28,
+      "decode_s": 0.104,
+      "rtf": 0.032,
+      "raw_decode": "L'id\u00e9e c'est un high stroke ou peut partager de mani\u00e8re minale.",
+      "hypothesis": "L'id\u00e9e c'est un high stroke ou peut partager de mani\u00e8re minale.",
+      "wer": 0.3077,
+      "passed": false,
+      "missing": [
+        "highscore"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "highscore-survives__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.18,
+      "decode_s": 0.103,
+      "rtf": 0.025,
+      "raw_decode": "Elade Se unhigh score quan pute partiger de manier verail.",
+      "hypothesis": "Elade Se unhigh score quan pute partiger de manier verail.",
+      "wer": 0.9231,
+      "passed": false,
+      "missing": [
+        "highscore"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "highscore-survives__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.53,
+      "decode_s": 0.085,
+      "rtf": 0.024,
+      "raw_decode": "L'id\u00e9e c'est un ISC qu'on peut partager de mani\u00e8re virale.",
+      "hypothesis": "L'id\u00e9e c'est un ISC qu'on peut partager de mani\u00e8re virale.",
+      "wer": 0.0769,
+      "passed": false,
+      "missing": [
+        "highscore"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "identity-paul-louis-nech__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.4,
+      "decode_s": 0.088,
+      "rtf": 0.026,
+      "raw_decode": "GMFL Paul Louis Nesh, Seymond Rai Nam.",
+      "hypothesis": "GMFL Paul Louis Nesh, Seymond Rai Nam.",
+      "wer": 0.8182,
+      "passed": false,
+      "missing": [
+        "paul louis nech"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "identity-paul-louis-nech__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.52,
+      "decode_s": 0.086,
+      "rtf": 0.034,
+      "raw_decode": "Je m'appelle Paul Winnec, c'est mon vrai nom.",
+      "hypothesis": "Je m'appelle Paul Winnec, c'est mon vrai nom.",
+      "wer": 0.1818,
+      "passed": false,
+      "missing": [
+        "paul louis nech"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "identity-paul-louis-nech__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.91,
+      "decode_s": 0.105,
+      "rtf": 0.027,
+      "raw_decode": "G. M. Appl Paul Louis Nech, Seymon Rai Nam.",
+      "hypothesis": "G. M. Appl Paul Louis Nech, Seymon Rai Nam.",
+      "wer": 0.6364,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "identity-paul-louis-nech__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.48,
+      "decode_s": 0.079,
+      "rtf": 0.032,
+      "raw_decode": "Je m'appelle Paul Louis-Neck, c'est mon vrai nom.",
+      "hypothesis": "Je m'appelle Paul Louis-Neck, c'est mon vrai nom.",
+      "wer": 0.0909,
+      "passed": false,
+      "missing": [
+        "paul louis nech"
+      ],
+      "leaked": [
+        "neck"
+      ],
+      "error": null
+    },
+    {
+      "id": "latency-two-hundred-p99__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.85,
+      "decode_s": 0.089,
+      "rtf": 0.018,
+      "raw_decode": "La latency FT Montea 200 milliseconds sur la P99.",
+      "hypothesis": "La latency FT Montea 200 milliseconds sur la P99.",
+      "wer": 0.5455,
+      "passed": false,
+      "missing": [
+        "two hundred"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "latency-two-hundred-p99__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.24,
+      "decode_s": 0.112,
+      "rtf": 0.026,
+      "raw_decode": "La latency MOTA 400 millisburs le PCAT over this nerf.",
+      "hypothesis": "La latency MOTA 400 millisburs le PCAT over this nerf.",
+      "wer": 0.8182,
+      "passed": false,
+      "missing": [
+        "two hundred",
+        "p99"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "latency-two-hundred-p99__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 5.5,
+      "decode_s": 0.109,
+      "rtf": 0.02,
+      "raw_decode": "La latency EST Monte at 200 milliseconds sur la P99.",
+      "hypothesis": "La latency EST Monte at 200 milliseconds sur la P99.",
+      "wer": 0.4545,
+      "passed": false,
+      "missing": [
+        "two hundred"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "latency-two-hundred-p99__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.25,
+      "decode_s": 0.115,
+      "rtf": 0.027,
+      "raw_decode": "La LET ON C est mont\u00e9e \u00e0 taux 100 millisecondes sur le P99.",
+      "hypothesis": "La LET ON C est mont\u00e9e \u00e0 taux 100 millisecondes sur le P99.",
+      "wer": 0.5455,
+      "passed": false,
+      "missing": [
+        "latency",
+        "two hundred"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "meeting-not-mythique__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.02,
+      "decode_s": 0.111,
+      "rtf": 0.037,
+      "raw_decode": "meeting to see Matt in a Dorayun curada drop.",
+      "hypothesis": "Meeting to see Matt in a Dorayun curada drop.",
+      "wer": 0.9091,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "meeting-not-mythique__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.6,
+      "decode_s": 0.093,
+      "rtf": 0.036,
+      "raw_decode": "The meeting de Mata Duel de Town.",
+      "hypothesis": "The meeting de Mata Duel de Town.",
+      "wer": 0.7273,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "meeting-not-mythique__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.63,
+      "decode_s": 0.093,
+      "rtf": 0.026,
+      "raw_decode": "La meeting de Simatana Duray Yun Hura de Trap.",
+      "hypothesis": "La meeting de Simatana Duray Yun Hura de Trap.",
+      "wer": 0.7273,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "meeting-not-mythique__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.8,
+      "decode_s": 0.067,
+      "rtf": 0.024,
+      "raw_decode": "Le meeting de ce matin a dur\u00e9 une heure de trop.",
+      "hypothesis": "Le meeting de ce matin a dur\u00e9 une heure de trop.",
+      "wer": 0.0,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "merge-conflict-rebase__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.77,
+      "decode_s": 0.089,
+      "rtf": 0.023,
+      "raw_decode": "JI on merge conflict, Gvis rebase sur main.",
+      "hypothesis": "JI on merge conflict, Gvis rebase sur main.",
+      "wer": 0.5,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "merge-conflict-rebase__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.88,
+      "decode_s": 0.097,
+      "rtf": 0.034,
+      "raw_decode": "Je am\u00e8ne konflikt, je me bass\u00fcmmer.",
+      "hypothesis": "Je am\u00e8ne konflikt, je me bass\u00fcmmer.",
+      "wer": 0.9,
+      "passed": false,
+      "missing": [
+        "merge conflict",
+        "rebase",
+        "main"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "merge-conflict-rebase__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.44,
+      "decode_s": 0.1,
+      "rtf": 0.023,
+      "raw_decode": "J.I. un merged conflict, Gvise Rebase Sir Main.",
+      "hypothesis": "J.I. Un merged conflict, Gvise Rebase Sir Main.",
+      "wer": 0.5,
+      "passed": false,
+      "missing": [
+        "merge conflict"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "merge-conflict-rebase__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.0,
+      "decode_s": 0.084,
+      "rtf": 0.028,
+      "raw_decode": "J'ai un merge conflicte, je vais rebase s\u00fbrement.",
+      "hypothesis": "J'ai un merge conflicte, je vais rebase s\u00fbrement.",
+      "wer": 0.3,
+      "passed": false,
+      "missing": [
+        "merge conflict",
+        "main"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "n8n-not-n8ain__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.19,
+      "decode_s": 0.082,
+      "rtf": 0.037,
+      "raw_decode": "G need you pass replacer NA10.",
+      "hypothesis": "G need you pass replacer NA10.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "n8n"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "n8n-not-n8ain__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.2,
+      "decode_s": 0.065,
+      "rtf": 0.029,
+      "raw_decode": "Je ne veux pas remplacer N Litten.",
+      "hypothesis": "Je ne veux pas remplacer N Litten.",
+      "wer": 0.3333,
+      "passed": false,
+      "missing": [
+        "n8n"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "n8n-not-n8ain__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.25,
+      "decode_s": 0.074,
+      "rtf": 0.023,
+      "raw_decode": "Genie View Pass Remplacer N8N.",
+      "hypothesis": "Genie View Pass Remplacer N8N.",
+      "wer": 0.6667,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "n8n-not-n8ain__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.37,
+      "decode_s": 0.066,
+      "rtf": 0.028,
+      "raw_decode": "Je ne veux pas remplacer Ainhuitaine.",
+      "hypothesis": "Je ne veux pas remplacer Ainhuitaine.",
+      "wer": 0.1667,
+      "passed": false,
+      "missing": [
+        "n8n"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "opus-not-opuz__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.44,
+      "decode_s": 0.062,
+      "rtf": 0.025,
+      "raw_decode": "Opus 4.8, ill match.",
+      "hypothesis": "Opus 4.8, ill match.",
+      "wer": 0.2,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "opus-not-opuz__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.18,
+      "decode_s": 0.068,
+      "rtf": 0.031,
+      "raw_decode": "OpenSCAT planet in much.",
+      "hypothesis": "OpenSCAT planet in much.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "Opus"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "opus-not-opuz__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.71,
+      "decode_s": 0.06,
+      "rtf": 0.022,
+      "raw_decode": "Opus four point eight ill match",
+      "hypothesis": "Opus four. Eight ill match",
+      "wer": 0.6,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "opus-not-opuz__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.31,
+      "decode_s": 0.064,
+      "rtf": 0.028,
+      "raw_decode": "Au puce 4.8, il match.",
+      "hypothesis": "Au puce 4.8, il match.",
+      "wer": 0.4,
+      "passed": false,
+      "missing": [
+        "Opus"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "personal-domains-not-neck-tl__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.32,
+      "decode_s": 0.103,
+      "rtf": 0.024,
+      "raw_decode": "GmiggerMess mails the plnetch.frverch.pl",
+      "hypothesis": "GmiggerMess mails the plnetch.frverch.pl",
+      "wer": 0.8,
+      "passed": false,
+      "missing": [
+        "plnech fr",
+        "nech pl"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "personal-domains-not-neck-tl__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.93,
+      "decode_s": 0.093,
+      "rtf": 0.032,
+      "raw_decode": "Jamie Mails d'Unnek FMMnek pl.",
+      "hypothesis": "Jamie Mails d'Unnek FMMnek pl.",
+      "wer": 0.8,
+      "passed": false,
+      "missing": [
+        "plnech fr",
+        "nech pl"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "personal-domains-not-neck-tl__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 5.25,
+      "decode_s": 0.1,
+      "rtf": 0.019,
+      "raw_decode": "Gmigger Mass mails to plnetch.frversnetch.pl",
+      "hypothesis": "Gmigger Mass mails to plnetch.frversnetch.pl",
+      "wer": 0.8,
+      "passed": false,
+      "missing": [
+        "plnech fr",
+        "nech pl"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "personal-domains-not-neck-tl__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.73,
+      "decode_s": 0.082,
+      "rtf": 0.03,
+      "raw_decode": "Je migre mes mails de Punek Fervernek Pell.",
+      "hypothesis": "Je migre mes mails de Punek Fervernek Pell.",
+      "wer": 0.5,
+      "passed": false,
+      "missing": [
+        "plnech fr",
+        "nech pl"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "pii-privacy-not-pil-prev__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.36,
+      "decode_s": 0.098,
+      "rtf": 0.022,
+      "raw_decode": "Sure toiqu one soit PII compatible at privacy sensitive.",
+      "hypothesis": "Sure toiqu one soit PII compatible at privacy sensitive.",
+      "wer": 0.5,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "pii-privacy-not-pil-prev__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.35,
+      "decode_s": 0.102,
+      "rtf": 0.03,
+      "raw_decode": "Assume-toi qu'on soit pays compatible prima si sensitive.",
+      "hypothesis": "Assume-toi qu'on soit pays compatible prima si sensitive.",
+      "wer": 0.4,
+      "passed": false,
+      "missing": [
+        "PII",
+        "privacy"
+      ],
+      "leaked": [
+        "si sensitive"
+      ],
+      "error": null
+    },
+    {
+      "id": "pii-privacy-not-pil-prev__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.54,
+      "decode_s": 0.087,
+      "rtf": 0.019,
+      "raw_decode": "Asuretoy Kwan Soy PII compatible at privacy sensitive.",
+      "hypothesis": "Asuretoy Kwan Soy PII compatible at privacy sensitive.",
+      "wer": 0.6,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "pii-privacy-not-pil-prev__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.66,
+      "decode_s": 0.087,
+      "rtf": 0.024,
+      "raw_decode": "Assure-toi qu'on soit pi compatible, et priveux si sensitive.",
+      "hypothesis": "Assure-toi qu'on soit pi compatible, et priveux si sensitive.",
+      "wer": 0.3,
+      "passed": false,
+      "missing": [
+        "PII",
+        "privacy"
+      ],
+      "leaked": [
+        "si sensitive"
+      ],
+      "error": null
+    },
+    {
+      "id": "postgres-not-postgre__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.41,
+      "decode_s": 0.075,
+      "rtf": 0.022,
+      "raw_decode": "Less containers quam lamb stored and so's posters.",
+      "hypothesis": "Less containers quam lamb stored and so's posters.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "Postgres"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "postgres-not-postgre__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.36,
+      "decode_s": 0.081,
+      "rtf": 0.034,
+      "raw_decode": "Like what an pull of tool in so post.",
+      "hypothesis": "Like what an pull of tool in so post.",
+      "wer": 1.125,
+      "passed": false,
+      "missing": [
+        "Postgres"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "postgres-not-postgre__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.88,
+      "decode_s": 0.101,
+      "rtf": 0.026,
+      "raw_decode": "Less containers Kwan Lance Turnant Suze Postgers.",
+      "hypothesis": "Less containers Kwan Lance Turnant Suze Postgers.",
+      "wer": 0.75,
+      "passed": false,
+      "missing": [
+        "Postgres"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "postgres-not-postgre__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.64,
+      "decode_s": 0.078,
+      "rtf": 0.03,
+      "raw_decode": "Les containers qu'on lance tournent sous post-greux.",
+      "hypothesis": "Les containers qu'on lance tournent sous post-greux.",
+      "wer": 0.25,
+      "passed": false,
+      "missing": [
+        "Postgres"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "query-not-quarry__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.72,
+      "decode_s": 0.081,
+      "rtf": 0.03,
+      "raw_decode": "Look out par milk weery the ton model.",
+      "hypothesis": "Look out par milk weery the ton model.",
+      "wer": 0.75,
+      "passed": false,
+      "missing": [
+        "query"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "query-not-quarry__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.23,
+      "decode_s": 0.079,
+      "rtf": 0.035,
+      "raw_decode": "The coupon meal query to model.",
+      "hypothesis": "The coupon meal query to model.",
+      "wer": 0.875,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "query-not-quarry__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.02,
+      "decode_s": 0.073,
+      "rtf": 0.024,
+      "raw_decode": "La Caude Parmil query de ton model.",
+      "hypothesis": "La Caude Parmil query de ton model.",
+      "wer": 0.625,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "query-not-quarry__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.17,
+      "decode_s": 0.065,
+      "rtf": 0.03,
+      "raw_decode": "Le co\u00fbt par mille cuir et de ton mod\u00e8le.",
+      "hypothesis": "Le co\u00fbt par mille cuir et de ton mod\u00e8le.",
+      "wer": 0.25,
+      "passed": false,
+      "missing": [
+        "query"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "quick-fix-green-rollout__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 6.3,
+      "decode_s": 0.162,
+      "rtf": 0.026,
+      "raw_decode": "Bref, G-5's a quick fix, G-Ship and staging, at C say green on rollout and prod.",
+      "hypothesis": "Bref, G-5's a quick fix, G-Ship and staging, at C say green on rollout and prod.",
+      "wer": 0.6,
+      "passed": false,
+      "missing": [
+        "roll out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "quick-fix-green-rollout__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 5.56,
+      "decode_s": 0.146,
+      "rtf": 0.026,
+      "raw_decode": "IF, je fella quick fix, je ship off staging, S is every moral out up odd.",
+      "hypothesis": "IF, je fella quick fix, je ship off staging, S is every moral out up odd.",
+      "wer": 0.65,
+      "passed": false,
+      "missing": [
+        "green",
+        "roll out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "quick-fix-green-rollout__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 6.99,
+      "decode_s": 0.113,
+      "rtf": 0.016,
+      "raw_decode": "Bref, Gfisla quick fix, G ship and staging, et c say green on rollout and prod.",
+      "hypothesis": "Bref, Gfisla quick fix, G ship and staging, et c say green on rollout and prod.",
+      "wer": 0.5,
+      "passed": false,
+      "missing": [
+        "roll out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "quick-fix-green-rollout__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 5.69,
+      "decode_s": 0.104,
+      "rtf": 0.018,
+      "raw_decode": "Bref, je fais le quick fix, je ship en staging, et si ces green ont reload en prod.",
+      "hypothesis": "Bref, je fais le quick fix, je ship en staging, et si ces green ont reload en prod.",
+      "wer": 0.25,
+      "passed": false,
+      "missing": [
+        "roll out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "qwen-build-cpu-not-quinn-bill__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 5.52,
+      "decode_s": 0.121,
+      "rtf": 0.022,
+      "raw_decode": "G View by NQ2 bosses sir the build, the fallback, QN at the CPU.",
+      "hypothesis": "G View by NQ2 bosses sir the build, the fallback, QN at the CPU.",
+      "wer": 0.7333,
+      "passed": false,
+      "missing": [
+        "qwen"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "qwen-build-cpu-not-quinn-bill__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.34,
+      "decode_s": 0.103,
+      "rtf": 0.024,
+      "raw_decode": "Je veux bien que tu bosse sur le build, le fallback, quen et le CPU.",
+      "hypothesis": "Je veux bien que tu bosse sur le build, le fallback, quen et le CPU.",
+      "wer": 0.1333,
+      "passed": false,
+      "missing": [
+        "qwen"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "qwen-build-cpu-not-quinn-bill__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 5.38,
+      "decode_s": 0.122,
+      "rtf": 0.023,
+      "raw_decode": "G View Ba N qua tu bosses sur le build, le fallback qen et le cpu.",
+      "hypothesis": "G View Ba N qua tu bosses sur le build, le fallback qen et le cpu.",
+      "wer": 0.4,
+      "passed": false,
+      "missing": [
+        "qwen"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "qwen-build-cpu-not-quinn-bill__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.99,
+      "decode_s": 0.085,
+      "rtf": 0.021,
+      "raw_decode": "Je veux bien que tu bosses sur le build, le fallback, quen et le CPU.",
+      "hypothesis": "Je veux bien que tu bosses sur le build, le fallback, quen et le CPU.",
+      "wer": 0.0667,
+      "passed": false,
+      "missing": [
+        "qwen"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "release-candidate-freeze__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.3,
+      "decode_s": 0.074,
+      "rtf": 0.022,
+      "raw_decode": "On tag the release candidate at on freezer code.",
+      "hypothesis": "On tag the release candidate at on freezer code.",
+      "wer": 0.4,
+      "passed": false,
+      "missing": [
+        "freeze"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "release-candidate-freeze__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.7,
+      "decode_s": 0.084,
+      "rtf": 0.031,
+      "raw_decode": "Tagla release cody that or freezer code.",
+      "hypothesis": "Tagla release cody that or freezer code.",
+      "wer": 0.8,
+      "passed": false,
+      "missing": [
+        "freeze",
+        "tag"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "release-candidate-freeze__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.94,
+      "decode_s": 0.097,
+      "rtf": 0.025,
+      "raw_decode": "Un tag la release candidate et on freeze le code.",
+      "hypothesis": "Un tag la release candidate et on freeze le code.",
+      "wer": 0.1,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "release-candidate-freeze__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.24,
+      "decode_s": 0.067,
+      "rtf": 0.021,
+      "raw_decode": "On tag la release candidate et on frise le code.",
+      "hypothesis": "On tag la release candidate et on frise le code.",
+      "wer": 0.1,
+      "passed": false,
+      "missing": [
+        "freeze"
+      ],
+      "leaked": [
+        "frise"
+      ],
+      "error": null
+    },
+    {
+      "id": "replayable-not-rejouable__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.63,
+      "decode_s": 0.068,
+      "rtf": 0.026,
+      "raw_decode": "On you ton do wobble at replayable.",
+      "hypothesis": "On you ton do wobble at replayable.",
+      "wer": 0.7143,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "replayable-not-rejouable__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.02,
+      "decode_s": 0.067,
+      "rtf": 0.033,
+      "raw_decode": "",
+      "hypothesis": "",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "replayable"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "replayable-not-rejouable__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.04,
+      "decode_s": 0.082,
+      "rtf": 0.027,
+      "raw_decode": "Unviewt unju twapel at replayable.",
+      "hypothesis": "Unviewt unju twapel at replayable.",
+      "wer": 0.8571,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "replayable-not-rejouable__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.45,
+      "decode_s": 0.063,
+      "rtf": 0.026,
+      "raw_decode": "On veut un jeu jouable et replayable.",
+      "hypothesis": "On veut un jeu jouable et replayable.",
+      "wer": 0.0,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "review-pull-request-standup__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.32,
+      "decode_s": 0.111,
+      "rtf": 0.034,
+      "raw_decode": "To PRVIMAPL request haven't the stand-up?",
+      "hypothesis": "To PRVIMAPL request haven't the stand-up?",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "review",
+        "pull request",
+        "standup"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "review-pull-request-standup__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.9,
+      "decode_s": 0.141,
+      "rtf": 0.049,
+      "raw_decode": "Do per you my pull request on the stand-up?",
+      "hypothesis": "Do per you my pull request on the stand-up?",
+      "wer": 0.8889,
+      "passed": false,
+      "missing": [
+        "review",
+        "standup"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "review-pull-request-standup__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.61,
+      "decode_s": 0.103,
+      "rtf": 0.028,
+      "raw_decode": "2 Pew Review Ma poll request avant la stand-up.",
+      "hypothesis": "2 Pew Review Ma poll request avant la stand-up.",
+      "wer": 0.6667,
+      "passed": false,
+      "missing": [
+        "pull request",
+        "standup"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "review-pull-request-standup__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.87,
+      "decode_s": 0.079,
+      "rtf": 0.028,
+      "raw_decode": "Tu peux review ma pull request avant le stand-up.",
+      "hypothesis": "Tu peux review ma pull request avant le stand-up.",
+      "wer": 0.2222,
+      "passed": false,
+      "missing": [
+        "standup"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "roll-out-progressif__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.23,
+      "decode_s": 0.101,
+      "rtf": 0.024,
+      "raw_decode": "On Faiton rollout progressive surdix are sent to traffic.",
+      "hypothesis": "On Faiton rollout progressive surdix are sent to traffic.",
+      "wer": 0.9167,
+      "passed": false,
+      "missing": [
+        "roll out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "roll-out-progressif__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.44,
+      "decode_s": 0.119,
+      "rtf": 0.034,
+      "raw_decode": "Of that rollout progressive soon people sound due traffic.",
+      "hypothesis": "Of that rollout progressive soon people sound due traffic.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "roll out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "roll-out-progressif__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.74,
+      "decode_s": 0.104,
+      "rtf": 0.022,
+      "raw_decode": "Un fate un roll out progressive sir Dix poor sent due traffic.",
+      "hypothesis": "Un fate un roll out progressive sir Dix poor sent due traffic.",
+      "wer": 0.6667,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "roll-out-progressif__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.36,
+      "decode_s": 0.086,
+      "rtf": 0.026,
+      "raw_decode": "On fait un r\u00f4le haute progressif sur 10% du trafic.",
+      "hypothesis": "On fait un r\u00f4le haute progressif sur 10% du trafic.",
+      "wer": 0.4167,
+      "passed": false,
+      "missing": [
+        "roll out"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "scale-five-nines__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.59,
+      "decode_s": 0.126,
+      "rtf": 0.035,
+      "raw_decode": "Ontoit scale the service port any or less five times.",
+      "hypothesis": "Ontoit scale the service port any or less five times.",
+      "wer": 0.8,
+      "passed": false,
+      "missing": [
+        "five nines"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "scale-five-nines__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.78,
+      "decode_s": 0.114,
+      "rtf": 0.041,
+      "raw_decode": "Bascalus and this pooton e left even.",
+      "hypothesis": "Bascalus and this pooton e left even.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "scale",
+        "five nines"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "scale-five-nines__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.91,
+      "decode_s": 0.113,
+      "rtf": 0.029,
+      "raw_decode": "On Deut scale, a service poor tenure less five nines.",
+      "hypothesis": "On Deut scale, a service poor tenure less five nines.",
+      "wer": 0.5,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "scale-five-nines__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.95,
+      "decode_s": 0.089,
+      "rtf": 0.03,
+      "raw_decode": "On doit scaler le service pour tenir les fivines.",
+      "hypothesis": "On doit scaler le service pour tenir les fivines.",
+      "wer": 0.3,
+      "passed": false,
+      "missing": [
+        "scale",
+        "five nines"
+      ],
+      "leaked": [
+        "scaler le"
+      ],
+      "error": null
+    },
+    {
+      "id": "self-contained-artefact__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.37,
+      "decode_s": 0.116,
+      "rtf": 0.026,
+      "raw_decode": "Fizwa artifact interactive self-contained bands clawed.",
+      "hypothesis": "Fizwa artifact interactive self-contained bands clawed.",
+      "wer": 0.7778,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "self-contained-artefact__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.53,
+      "decode_s": 0.101,
+      "rtf": 0.028,
+      "raw_decode": "FMWAR artifact at the active self-contained dot load",
+      "hypothesis": "FMWAR artifact at the active self-contained dot load",
+      "wer": 0.7778,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "self-contained-artefact__piper-en",
+      "voice": "piper-en",
+      "bucket": "7s",
+      "concat": false,
+      "seconds": 4.73,
+      "decode_s": 0.118,
+      "rtf": 0.025,
+      "raw_decode": "Phi's Wa'un Artifact Interactive Self-Contained Dan's Claude.",
+      "hypothesis": "Phi's Wa'un Artifact Interactive Self-Contained Dan's Claude.",
+      "wer": 0.7778,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "self-contained-artefact__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.49,
+      "decode_s": 0.091,
+      "rtf": 0.026,
+      "raw_decode": "Fais-moi un artefact interactif self-contend dans Claude.",
+      "hypothesis": "Fais-moi un artefact interactif self-contend dans Claude.",
+      "wer": 0.1111,
+      "passed": false,
+      "missing": [
+        "self contained"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ship-it-staging__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.56,
+      "decode_s": 0.094,
+      "rtf": 0.026,
+      "raw_decode": "Locode ST clean, on Qt ship it maintenance.",
+      "hypothesis": "Locode ST clean, on Qt ship it maintenance.",
+      "wer": 0.5556,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ship-it-staging__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.64,
+      "decode_s": 0.082,
+      "rtf": 0.031,
+      "raw_decode": "Look on that clean, oopership it matter.",
+      "hypothesis": "Look on that clean, oopership it matter.",
+      "wer": 0.7778,
+      "passed": false,
+      "missing": [
+        "ship it"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ship-it-staging__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.89,
+      "decode_s": 0.092,
+      "rtf": 0.024,
+      "raw_decode": "Lacode EST clean, on Pute Shipit Maintenant.",
+      "hypothesis": "Lacode EST clean, on Pute Shipit Maintenant.",
+      "wer": 0.5556,
+      "passed": false,
+      "missing": [
+        "ship it"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ship-it-staging__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.77,
+      "decode_s": 0.068,
+      "rtf": 0.025,
+      "raw_decode": "Le code est clean, on peut chip it maintenant.",
+      "hypothesis": "Le code est clean, on peut chip it maintenant.",
+      "wer": 0.1111,
+      "passed": false,
+      "missing": [
+        "ship it"
+      ],
+      "leaked": [
+        "chip it"
+      ],
+      "error": null
+    },
+    {
+      "id": "ship-not-chip__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.01,
+      "decode_s": 0.094,
+      "rtf": 0.031,
+      "raw_decode": "Shipset feature haven't been ready.",
+      "hypothesis": "Shipset feature haven't been ready.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "ship"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ship-not-chip__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.53,
+      "decode_s": 0.083,
+      "rtf": 0.033,
+      "raw_decode": "For ships set feature a mammon only.",
+      "hypothesis": "For ships set feature a mammon only.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "ship"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ship-not-chip__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.17,
+      "decode_s": 0.089,
+      "rtf": 0.028,
+      "raw_decode": "Ill Fout ship set feature avant vendretti.",
+      "hypothesis": "Ill Fout ship set feature avant vendretti.",
+      "wer": 0.5714,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ship-not-chip__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "2s",
+      "concat": false,
+      "seconds": 2.25,
+      "decode_s": 0.064,
+      "rtf": 0.029,
+      "raw_decode": "Il faut chip cette fiche avant vendredi.",
+      "hypothesis": "Il faut chip cette fiche avant vendredi.",
+      "wer": 0.2857,
+      "passed": false,
+      "missing": [
+        "ship",
+        "feature"
+      ],
+      "leaked": [
+        "chip"
+      ],
+      "error": null
+    },
+    {
+      "id": "spin-up-workers__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.73,
+      "decode_s": 0.09,
+      "rtf": 0.024,
+      "raw_decode": "G by speed up to our workers power absorber that charge.",
+      "hypothesis": "G by speed up to our workers power absorber that charge.",
+      "wer": 0.7,
+      "passed": false,
+      "missing": [
+        "spin up"
+      ],
+      "leaked": [
+        "speed up"
+      ],
+      "error": null
+    },
+    {
+      "id": "spin-up-workers__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.2,
+      "decode_s": 0.09,
+      "rtf": 0.028,
+      "raw_decode": "Je m'expose workers pour absorber la charge.",
+      "hypothesis": "Je m'expose workers pour absorber la charge.",
+      "wer": 0.4,
+      "passed": false,
+      "missing": [
+        "spin up"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "spin-up-workers__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.31,
+      "decode_s": 0.088,
+      "rtf": 0.02,
+      "raw_decode": "G vies spin up tois workers pour absorber la charge.",
+      "hypothesis": "G vies spin up tois workers pour absorber la charge.",
+      "wer": 0.3,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "spin-up-workers__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.03,
+      "decode_s": 0.079,
+      "rtf": 0.026,
+      "raw_decode": "Je vais spin, hop, trois workers pour absorber la charge.",
+      "hypothesis": "Je vais spin, hop, trois workers pour absorber la charge.",
+      "wer": 0.1,
+      "passed": false,
+      "missing": [
+        "spin up"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "thread-slack__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.43,
+      "decode_s": 0.084,
+      "rtf": 0.025,
+      "raw_decode": "Raypon stands a thread sack, pass NDM.",
+      "hypothesis": "Raypon stands a thread sack, pass NDM.",
+      "wer": 0.875,
+      "passed": false,
+      "missing": [
+        "Slack"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "thread-slack__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.54,
+      "decode_s": 0.08,
+      "rtf": 0.032,
+      "raw_decode": "I pulled out the threat sack, as on BM.",
+      "hypothesis": "I pulled out the threat sack, as on BM.",
+      "wer": 1.125,
+      "passed": false,
+      "missing": [
+        "thread",
+        "Slack"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "thread-slack__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 4.06,
+      "decode_s": 0.083,
+      "rtf": 0.02,
+      "raw_decode": "Raypon stands Lithred Slack, pass ndm",
+      "hypothesis": "Raypon stands Lithred Slack, pass ndm",
+      "wer": 0.875,
+      "passed": false,
+      "missing": [
+        "thread"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "thread-slack__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.55,
+      "decode_s": 0.071,
+      "rtf": 0.028,
+      "raw_decode": "R\u00e9pond dans le thread slack, pas en d\u00e8me.",
+      "hypothesis": "R\u00e9pond dans le thread slack, pas en d\u00e8me.",
+      "wer": 0.25,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ui-not-ueil__espeak-en",
+      "voice": "espeak-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.39,
+      "decode_s": 0.106,
+      "rtf": 0.031,
+      "raw_decode": "G View Kwan may flick his son QLUE BALABOL.",
+      "hypothesis": "G View Kwan may flick his son QLUE BALABOL.",
+      "wer": 1.0,
+      "passed": false,
+      "missing": [
+        "UI"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ui-not-ueil__espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.58,
+      "decode_s": 0.073,
+      "rtf": 0.028,
+      "raw_decode": "Je veux qu'on r\u00e9fl\u00e9chisse un peu \u00e0 l'\u00eele de la bulle.",
+      "hypothesis": "Je veux qu'on r\u00e9fl\u00e9chisse un peu \u00e0 l'\u00eele de la bulle.",
+      "wer": 0.0769,
+      "passed": false,
+      "missing": [
+        "UI"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ui-not-ueil__piper-en",
+      "voice": "piper-en",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 3.77,
+      "decode_s": 0.104,
+      "rtf": 0.028,
+      "raw_decode": "G Vuquan Rafakus unpu l ui de la bole.",
+      "hypothesis": "G Vuquan Rafakus unpu l ui de la bole.",
+      "wer": 0.6923,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "ui-not-ueil__piper-fr",
+      "voice": "piper-fr",
+      "bucket": "5s",
+      "concat": false,
+      "seconds": 2.69,
+      "decode_s": 0.075,
+      "rtf": 0.028,
+      "raw_decode": "Je veux qu'on r\u00e9fl\u00e9chisse un peu \u00e0 lui de la bulle.",
+      "hypothesis": "Je veux qu'on r\u00e9fl\u00e9chisse un peu \u00e0 lui de la bulle.",
+      "wer": 0.1538,
+      "passed": false,
+      "missing": [
+        "UI"
+      ],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "concat-10s-espeak-en",
+      "voice": "espeak-en",
+      "bucket": "10s",
+      "concat": true,
+      "seconds": 11.77,
+      "decode_s": 0.204,
+      "rtf": 0.017,
+      "raw_decode": "2 asbitanthropic, prompt cacheu pass, 2 Q trooverless temperatures avec SAPI sur internet, the buggy STKT backend, pass stands the front end react.",
+      "hypothesis": "2 asbitanthropic, prompt cacheu pass, 2 Q trooverless temperatures avec SAPI sur internet, the buggy STKT backend, pass stands the front end react.",
+      "wer": 0.8276,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "concat-30s-espeak-en",
+      "voice": "espeak-en",
+      "bucket": "30s",
+      "concat": true,
+      "seconds": 29.55,
+      "decode_s": 0.6,
+      "rtf": 0.02,
+      "raw_decode": "La cache redescur\u00e9e, il fout invalidor la clay. La CI tourne la piat l'lm and local sur la TPU. Fiz un commit of me cat push sur la branch feature. La problem, say plus la cout. La deploy n Prada Pete, ill fout roll act out the sweet. G-Riswad S mails per or D Kim, SPFUD Mark Prisc to Zors. On this 8 fan outless agents, say unban example the parallelisme. La nouveau Gemini 3 Pro.",
+      "hypothesis": "La cache redescur\u00e9e, il fout invalidor la clay. La CI tourne la piat l'lm and local sur la TPU. Fiz un commit of me cat push sur la branch feature. La problem, say plus la cout. La deploy n Prada Pete, ill fout roll act out the sweet. G-Riswad S mails per or D Kim, SPFUD Mark Prisc to Zors. On this 8 fan outless agents, say unban example the parallelisme. La nouveau Gemini 3 Pro.",
+      "wer": 0.7381,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "concat-10s-espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "10s",
+      "concat": true,
+      "seconds": 12.31,
+      "decode_s": 0.313,
+      "rtf": 0.025,
+      "raw_decode": "Tu as dianthropic, pour cacher ou pas, tu peux trouver les top et matu avec des API sur internet. Le bug \u00e9crote back-end, pas dans le photo react. Le cache dia expir\u00e9, il faut valider la cl\u00e9.",
+      "hypothesis": "Tu as dianthropic, pour cacher ou pas, tu peux trouver les top et matu avec des API sur internet. Le bug \u00e9crote back-end, pas dans le photo react. Le cache dia expir\u00e9, il faut valider la cl\u00e9.",
+      "wer": 0.3846,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "concat-30s-espeak-fr",
+      "voice": "espeak-fr",
+      "bucket": "30s",
+      "concat": true,
+      "seconds": 30.47,
+      "decode_s": 0.714,
+      "rtf": 0.023,
+      "raw_decode": "The s\u00e9rie tour element local to the GPU. Fez a comiatomic et push to the brush feature. The problem, it's plus the coup. The deployment, it will roll back to the suite. I rejoice emails to hear the kim, full mank present two. If you make low, I'll see pour some wabu. L'id\u00e9e is a high score partage of manner divine. I'm appalling Paul Louinek, c'est mon vrai no.",
+      "hypothesis": "The s\u00e9rie tour element local to the GPU. Fez a comiatomic et push to the brush feature. The problem, it's plus the coup. The deployment, it will roll back to the suite. I rejoice emails to hear the kim, full mank present two. If you make low, I'll see pour some wabu. L'id\u00e9e is a high score partage of manner divine. I'm appalling Paul Louinek, c'est mon vrai no.",
+      "wer": 0.8611,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "concat-10s-piper-en",
+      "voice": "piper-en",
+      "bucket": "10s",
+      "concat": true,
+      "seconds": 13.13,
+      "decode_s": 0.195,
+      "rtf": 0.015,
+      "raw_decode": "2 as dit at anthropic prompt cache u pass 2 pu trouvere less temperatures avic des api sur internet le bug est cate bekend pass danz le front end react.",
+      "hypothesis": "2 as dit at anthropic prompt cache u pass 2 pu trouvere less temperatures avic des api sur internet le bug est cate bekend pass danz le front end react.",
+      "wer": 0.5862,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "concat-30s-piper-en",
+      "voice": "piper-en",
+      "bucket": "30s",
+      "concat": true,
+      "seconds": 31.72,
+      "decode_s": 0.537,
+      "rtf": 0.017,
+      "raw_decode": "La cache ridis a expare, il faut invalider la clay. La si turn elle appi et la llm and local sur la GPU. Fies un commit et a mique et push sur la branche feature. Le probl\u00e8me c'est plus le caout. Le deploy en prod a pay\u00e9, il faut rollback taut de suite. G reswais des mails der d'im. Sbf u di marque prisque tous les jures. On disait fan out les agents se un bon exemple de parallelisme.",
+      "hypothesis": "La cache ridis a expare, il faut invalider la clay. La si turn elle appi et la llm and local sur la GPU. Fies un commit et a mique et push sur la branche feature. Le probl\u00e8me c'est plus le caout. Le deploy en prod a pay\u00e9, il faut rollback taut de suite. G reswais des mails der d'im. Sbf u di marque prisque tous les jures. On disait fan out les agents se un bon exemple de parallelisme.",
+      "wer": 0.3924,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "concat-10s-piper-fr",
+      "voice": "piper-fr",
+      "bucket": "10s",
+      "concat": true,
+      "seconds": 12.48,
+      "decode_s": 0.274,
+      "rtf": 0.022,
+      "raw_decode": "You have done tropic, prone cach\u00e9 ou pas, tu peux trouver les temperatures with the app on the internet. The bug is c\u00f4t\u00e9 back end, pas on the front end react. The cache ready expiry, it's invalid la clay.",
+      "hypothesis": "You have done tropic, prone cach\u00e9 ou pas, tu peux trouver les temperatures with the app on the internet. The bug is c\u00f4t\u00e9 back end, pas on the front end react. The cache ready expiry, it's invalid la clay.",
+      "wer": 0.7179,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    },
+    {
+      "id": "concat-30s-piper-fr",
+      "voice": "piper-fr",
+      "bucket": "30s",
+      "concat": true,
+      "seconds": 30.21,
+      "decode_s": 0.614,
+      "rtf": 0.02,
+      "raw_decode": "La C tourne la Pi and Lemon local sur le GPU. Feels un commis atomique and push sur la branche, Fitcha. The problem, c'est plus le co\u00fbt. The deplan en prod a p\u00e9t\u00e9, il faut rollback to the site. I rejoice des mails d'erreurs de Kim. Spe food mark presque two years. On display, out the agent, it's a bon example of parallelism. The nouveau Gemini 3 Pro. If I make closer Q, I'm 7% more bad. The idea is a qu'on peut partager de mani\u00e8re virale. I mapped Paul Louis Neck, it's my very name.",
+      "hypothesis": "La C tourne la Pi and Lemon local sur le GPU. Feels un commis atomique and push sur la branche, Fitcha. The problem, c'est plus le co\u00fbt. The deplan en prod a p\u00e9t\u00e9, il faut rollback to the site. I rejoice des mails d'erreurs de Kim. Spe food mark presque two years. On display, out the agent, it's a bon example of parallelism. The nouveau Gemini 3 Pro. If I make closer Q, I'm 7% more bad. The idea is a qu'on peut partager de mani\u00e8re virale. I mapped Paul Louis Neck, it's my very name.",
+      "wer": 0.5926,
+      "passed": true,
+      "missing": [],
+      "leaked": [],
+      "error": null
+    }
+  ],
+  "power_state_note": "first full run 2026-11-13 measured on battery power (pmset: Battery, 34% discharging): latency provisional pending AC re-measure; quality (WER/pass) power-state-independent"
+}
