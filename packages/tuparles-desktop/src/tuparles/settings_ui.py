@@ -20,7 +20,9 @@ per-segment code-switching. Settings are read on the next take, no daemon
 restart.
 """
 
-from PySide6.QtCore import Qt
+import threading
+
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -36,6 +38,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -44,11 +47,31 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from tuparles import privacy_policy, settings, telemetry, theme
+from tuparles import (
+    model_catalog,
+    model_store,
+    privacy_policy,
+    settings,
+    telemetry,
+    theme,
+)
 from tuparles.audio import list_mics
 from tuparles.languages import LANGUAGES
 
 _NAV_WIDTH = 196
+
+# Honest failure lines, one per coarse reason (model_store.FailReason): the
+# user always learns whether the bytes were activated. They never were.
+_DOWNLOAD_FAILURES = {
+    model_store.FailReason.NETWORK: "Le téléchargement a échoué (réseau). Rien n'a été activé.",
+    model_store.FailReason.CHECKSUM: (
+        "Les octets reçus ne correspondent pas à l'empreinte du catalogue. "
+        "Rien n'a été activé, rien n'a été conservé."
+    ),
+    model_store.FailReason.STORAGE: "Impossible d'écrire dans models/ — vérifie l'espace disque.",
+    model_store.FailReason.CANCELLED: "Téléchargement annulé — rien n'a été conservé.",
+    model_store.FailReason.UNKNOWN: "Échec du téléchargement — rien n'a été activé.",
+}
 
 
 def _hint(text: str) -> QLabel:
@@ -182,6 +205,7 @@ class SettingsDialog(QDialog):
         self._build_language_page()
         self._build_bubble_page()
         self._build_writing_page()
+        self._build_model_page()
         self._build_decode_page()
         self._build_privacy_page()
         self._build_dev_page()
@@ -412,6 +436,267 @@ class SettingsDialog(QDialog):
         layout.addWidget(self._clipboard_restore)
         layout.addStretch(1)
 
+    def _build_model_page(self) -> None:
+        """The model ladder (ported from the Android download picker).
+
+        Two sections because the desktop has two model-consuming rungs — the
+        MLX GPU rung and the whisper.cpp CPU rung — each wired to its own
+        settings key (`mlx_model` / `whispercpp_model`). Downloads run on a
+        worker thread (a 1.6 GB weight must not freeze the dialog) and report
+        through a plain dataclass polled by a timer: the worker never touches
+        a widget, the timer never leaves the GUI thread.
+        """
+        layout = self._add_page("🧠", "Modèle")
+        self._store = model_store.default_store()
+        self._dl_thread: threading.Thread | None = None
+        self._dl_spec: model_catalog.ModelSpec | None = None
+        self._dl_lock = threading.Lock()
+        self._dl_state = None
+        self._dl_replace = False
+        self._dl_cancel = threading.Event()
+        self._last_model_backend = "mlx"
+
+        layout.addWidget(
+            _hint(
+                "Le modèle qui transforme ta voix en texte, du plus juste au "
+                "plus léger. Chaque modèle se télécharge une fois : son "
+                "empreinte sha256 est vérifiée <b>avant</b> l'activation — "
+                "un fichier incomplet ou altéré n'est jamais utilisé. Tout "
+                "reste en local, dans <code>models/</code>. Le modèle se "
+                "charge au lancement : après un changement, relance TuParles."
+            )
+        )
+
+        self._model_lists: dict[str, QListWidget] = {}
+        self._custom_fields: dict[str, QLineEdit] = {}
+        for backend, key, title, hint in (
+            (
+                "mlx",
+                "mlx_model",
+                "Modèle GPU — MLX (Apple Silicon)",
+                "Le barreau GPU sur Apple Silicon (Metal). Sans copie "
+                "téléchargée, l'identifiant du dépôt Hugging Face est utilisé "
+                "et mlx-whisper le récupère lui-même ; la copie téléchargée "
+                "ici est vérifiée puis utilisée par chemin. Sous Linux, le "
+                "barreau CUDA garde son large-v3-turbo.",
+            ),
+            (
+                "whispercpp",
+                "whispercpp_model",
+                "Modèle CPU — whisper.cpp",
+                "Le barreau CPU. Sans copie téléchargée, le nom (base, "
+                "small…) est résolu par pywhispercpp lui-même ; la copie "
+                "téléchargée ici est vérifiée puis utilisée par chemin.",
+            ),
+        ):
+            layout.addWidget(_section(title))
+            layout.addWidget(_hint(hint))
+            lst = QListWidget()
+            current = settings.get(key)
+            matched = False
+            for spec in model_catalog.by_backend(backend):
+                item = QListWidgetItem(self._model_item_text(spec))
+                item.setData(Qt.UserRole, spec.id)
+                lst.addItem(item)
+                if current == spec.remote_name or (
+                    current == self._store.selection_value(spec)
+                ):
+                    lst.setCurrentRow(lst.count() - 1)
+                    self._last_model_backend = backend
+                    matched = True
+            lst.currentRowChanged.connect(
+                lambda _row, b=backend: setattr(self, "_last_model_backend", b)
+            )
+            self._model_lists[backend] = lst
+            layout.addWidget(lst)
+
+            # The total override the desktop always had: an absolute path to
+            # a local conversion (MLX) or weight (.bin). Non-empty, it wins
+            # over the ladder selection — and the ladder buttons step aside.
+            field = QLineEdit(str(current or "") if not matched else "")
+            field.setPlaceholderText(
+                "…ou un chemin absolu vers un modèle local (réglage avancé)"
+            )
+            field.setToolTip(
+                "Le moteur accepte un chemin absolu : une conversion MLX "
+                "(un dossier) ou un poids ggml (.bin). Le chemin gagne sur "
+                "la sélection au-dessus tant qu'il est rempli."
+            )
+            field.textChanged.connect(self._update_model_buttons)
+            self._custom_fields[backend] = field
+            layout.addWidget(field)
+
+        layout.addWidget(_section("Télécharger"))
+        row = QHBoxLayout()
+        self._model_download_btn = QPushButton("Télécharger et vérifier")
+        self._model_download_btn.clicked.connect(self._download_selected)
+        row.addWidget(self._model_download_btn)
+        self._model_cancel_btn = QPushButton("Annuler le téléchargement")
+        self._model_cancel_btn.clicked.connect(self._dl_cancel.set)
+        self._model_cancel_btn.hide()
+        row.addWidget(self._model_cancel_btn)
+        self._model_delete_btn = QPushButton("Supprimer les fichiers téléchargés")
+        self._model_delete_btn.clicked.connect(self._delete_selected)
+        row.addWidget(self._model_delete_btn)
+        row.addStretch(1)
+        layout.addLayout(row)
+
+        self._model_progress = QProgressBar()
+        self._model_progress.setRange(0, 100)
+        self._model_progress.hide()
+        layout.addWidget(self._model_progress)
+        self._model_status = _hint("")
+        self._model_status.hide()
+        layout.addWidget(self._model_status)
+        layout.addStretch(1)
+
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(150)
+        self._poll_timer.timeout.connect(self._poll_download)
+        self._update_model_buttons()
+
+    def _model_item_text(self, spec: model_catalog.ModelSpec) -> str:
+        flags = []
+        if spec.recommended:
+            flags.append("recommandé")
+        if self._store.is_installed(spec):
+            flags.append("✓ téléchargé")
+        suffix = f"  ·  {' · '.join(flags)}" if flags else ""
+        return f"{spec.label}  ·  {spec.size_label}{suffix} — {spec.character}"
+
+    def _selected_spec(self) -> model_catalog.ModelSpec | None:
+        """The ladder entry the buttons act on — the last one touched. The
+        custom-path override steps aside: there is nothing to download."""
+        for backend in ("mlx", "whispercpp"):
+            if self._custom_fields[backend].text().strip():
+                return None
+        lst = self._model_lists.get(self._last_model_backend)
+        if lst is None or lst.currentItem() is None:
+            return None
+        return model_catalog.by_id(lst.currentItem().data(Qt.UserRole))
+
+    def _update_model_buttons(self) -> None:
+        spec = self._selected_spec()
+        if spec is None or self._dl_thread is not None:
+            self._model_download_btn.setEnabled(False)
+            self._model_delete_btn.setEnabled(False)
+            return
+        self._model_download_btn.setEnabled(not self._store.is_installed(spec))
+        self._model_delete_btn.setEnabled(self._store.is_installed(spec))
+
+    def _download_selected(self) -> None:
+        spec = self._selected_spec()
+        if spec is None or self._dl_thread is not None:
+            return
+        if self._store.is_installed(spec):
+            self._model_status.setText("Déjà téléchargé et vérifié.")
+            self._model_status.show()
+            return
+        self._dl_spec = spec
+        self._dl_cancel.clear()
+        self._dl_thread = threading.Thread(
+            target=self._download_worker, args=(spec,), daemon=True
+        )
+        self._dl_thread.start()
+        self._update_model_buttons()
+        self._model_cancel_btn.show()
+        self._model_progress.setValue(0)
+        self._model_progress.show()
+        self._model_status.setText("Téléchargement…")
+        self._model_status.show()
+        self._poll_timer.start()
+
+    def _download_worker(self, spec: model_catalog.ModelSpec) -> None:
+        def report(s) -> None:
+            with self._dl_lock:
+                self._dl_state = s
+
+        model_store.download(
+            spec,
+            self._store,
+            progress=report,
+            cancel=self._dl_cancel.is_set,
+            replace=self._dl_replace,
+        )
+
+    def _poll_download(self) -> None:
+        with self._dl_lock:
+            state = self._dl_state
+        if state is not None:
+            self._model_progress.setValue(round(state.fraction * 100))
+            if state.phase is model_store.Phase.VERIFYING:
+                self._model_status.setText("Vérification de l'empreinte sha256…")
+        if self._dl_thread is not None and self._dl_thread.is_alive():
+            return
+        self._poll_timer.stop()
+        self._dl_thread = None
+        self._update_model_buttons()
+        self._model_cancel_btn.hide()
+        self._model_progress.hide()
+        self._refresh_model_rows()
+        if state is not None:
+            if state.ok:
+                self._model_status.setText(
+                    f"{self._dl_spec.label} téléchargé, empreinte vérifiée. "
+                    "Relance TuParles pour l'activer."
+                )
+            elif state.reason is model_store.FailReason.CONFLICT:
+                answer = QMessageBox.question(
+                    self,
+                    "Fichier déjà présent",
+                    "Un fichier existe déjà à cet emplacement. Supprimer "
+                    "l'ancien et le remplacer ? (Le nouveau ne prendra la "
+                    "place qu'une fois son empreinte vérifiée.)",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer == QMessageBox.Yes:
+                    self._dl_replace = True
+                    self._model_status.hide()
+                    self._download_selected()
+                    return
+                self._model_status.setText(
+                    "Rien n'a été modifié : le fichier existant est conservé."
+                )
+                self._model_status.show()
+            else:
+                self._model_status.setText(
+                    _DOWNLOAD_FAILURES.get(state.reason, "Échec du téléchargement.")
+                )
+            self._model_status.show()
+        self._dl_replace = False
+
+    def _delete_selected(self) -> None:
+        spec = self._selected_spec()
+        if spec is None:
+            return
+        confirm = QMessageBox.question(
+            self,
+            "Supprimer le modèle",
+            f"Supprimer les fichiers téléchargés de {spec.label} "
+            f"({spec.size_label}) du disque ?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if confirm == QMessageBox.Yes:
+            self._store.delete(spec)
+            self._refresh_model_rows()
+            self._update_model_buttons()
+            self._model_status.setText("Fichiers supprimés.")
+            self._model_status.show()
+
+    def _refresh_model_rows(self) -> None:
+        for backend, lst in self._model_lists.items():
+            current = lst.currentItem()
+            current_id = current.data(Qt.UserRole) if current else None
+            lst.clear()
+            for spec in model_catalog.by_backend(backend):
+                item = QListWidgetItem(self._model_item_text(spec))
+                item.setData(Qt.UserRole, spec.id)
+                lst.addItem(item)
+                if spec.id == current_id:
+                    lst.setCurrentRow(lst.count() - 1)
+
     def _build_decode_page(self) -> None:
         layout = self._add_page("⚡", "Décodage")
         layout.addWidget(
@@ -608,6 +893,24 @@ class SettingsDialog(QDialog):
             )
 
     def _save(self) -> None:
+        # The two model keys: a filled custom path wins (total override),
+        # else the selected ladder entry — its verified local path when the
+        # copy is on disk, its remote name (HF repo id / whisper.cpp name)
+        # when not, matching what the engine resolves today.
+        for backend, key in (("mlx", "mlx_model"), ("whispercpp", "whispercpp_model")):
+            custom = self._custom_fields[backend].text().strip()
+            if custom:
+                settings.put(key, custom)
+                continue
+            item = self._model_lists[backend].currentItem()
+            spec = model_catalog.by_id(item.data(Qt.UserRole)) if item else None
+            if spec is not None:
+                value = (
+                    self._store.selection_value(spec)
+                    if self._store.is_installed(spec)
+                    else spec.remote_name
+                )
+                settings.put(key, value)
         codes = [
             self._list.item(i).data(Qt.UserRole)
             for i in range(self._list.count())
