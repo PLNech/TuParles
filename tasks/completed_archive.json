@@ -830,5 +830,15 @@
     "task": "macOS: tray-only bundle, boot permission gate, copy sweep",
     "date": "2026-10-31",
     "learnings": "Rebuilding TuParles.app swaps the executable and macOS TCC keys grants to that binary, so every reinstall silently deafens the chord (Input Monitoring) and mic — probe at every boot, not just first, and re-grant with a fresh launch (toggling a grant kills the running event tap; execv restart is not enough). CGPreflightMicrophoneAccess is gone from modern macOS and pyobjc never bound it: mic status goes through AVCaptureDevice (pyobjc-framework-AVFoundation). A listen-only CGEventTap probe from a terminal python hears keystrokes under the TERMINAL's identity, not the app's — TCC identity follows the bundle, so shell tests can't vouch for the app. And osascript notifications are attributed to Script Editor: clicking one opens an empty AppleScript doc; use NSUserNotification."
+  },
+  {
+    "id": "mac-engine-ab",
+    "subject": "Mac engine A/B: turbo stays for finals (qwen twin p=0.44, parakeet partials candidate RTF 0.03); dictseed auto-seeds significantly hurt decode (41 vs 50 passes, Wilcoxon p=0.0006) — sign-off task open",
+    "completedAt": "2026-11-13"
+  },
+  {
+    "id": "mlx-flip-guard",
+    "subject": "MLX language detection never ran (mlx_whisper __init__ shadows transcribe submodule; AttributeError swallowed) — whole-take translation lottery; fixed + 5-prong flip guard + language_lock, merged 8f3fe81",
+    "completedAt": "2026-11-13"
   }
 ]
