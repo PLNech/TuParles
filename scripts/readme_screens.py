@@ -122,6 +122,10 @@ def main() -> None:
         QApplication.processEvents()
         _snap(dlg, OUT / "settings-decodage.png")
 
+        dlg._nav.setCurrentRow(_nav_row(dlg, "Modèle"))
+        QApplication.processEvents()
+        _snap(dlg, OUT / "settings-modele.png")
+
     print("Done.")
 
 

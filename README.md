@@ -19,9 +19,9 @@ text lands in whatever window has focus. Everything runs on-device.
 |:---:|:---:|
 | <img src=".github/bubble-full.png" alt="Full view: the whole take, word-wrapped, growing as you speak"/> | <img src=".github/tray-menu.png" alt="Tray menu: start/stop, copy last, history, settings, view toggle, about, quit"/> |
 
-| Réglages › Langues | Réglages › Décodage |
-|:---:|:---:|
-| <img src=".github/settings-langues.png" alt="Settings, Languages page: searchable checklist of 100 languages, selected first"/> | <img src=".github/settings-decodage.png" alt="Settings, Decoding page: prefer-CPU toggle to leave the GPU free, live preview, pre-decode audio, quiet-take rescue"/> |
+| Réglages › Langues | Réglages › Décodage | Réglages › Modèle |
+|:---:|:---:|:---:|
+| <img src=".github/settings-langues.png" alt="Settings, Languages page: searchable checklist of 100 languages, selected first"/> | <img src=".github/settings-decodage.png" alt="Settings, Decoding page: prefer-CPU toggle to leave the GPU free, live preview, pre-decode audio, quiet-take rescue"/> | <img src=".github/settings-modele.png" alt="Settings, Model page: the download ladder with sizes and honest one-liners, sha256-verified, custom-path override"/> |
 
 *(screens rendered from the actual widgets by `scripts/readme_screens.py` —
 regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_screens.py`)*
@@ -110,6 +110,16 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   for the take and the live preview on every engine, bypassing detection
   entirely. It is honoured only when it names one of your selected
   languages; empty (the default) stays auto.
+- **The model ladder** — *Réglages › Modèle* picks which weights each rung
+  loads, ported from the Android download picker: one honest line per model
+  ("le plus rapide, le plus brouillon"), exact download size, and exactly one
+  recommended default (large-v3-turbo MLX, the shipped one). Downloads land in
+  `models/` only after their **sha256 matches the catalog** — a truncated or
+  altered file is deleted, never activated. Selecting without downloading
+  still works exactly as before (the HF repo id / whisper.cpp name is resolved
+  by the engine itself); an absolute path field keeps the total override
+  advanced users already had. The model loads at launch, so a switch takes
+  effect after relaunching TuParles.
 - **Fast delivery, X11 and Wayland** — takes are pasted into the focused window
   (Ctrl+V, or Ctrl+Shift+V in terminals): on X11 via xsel + xdotool, on Wayland
   (GNOME) via wl-copy + ydotool. Never typed — `xdotool type` remaps the keymap
@@ -207,8 +217,8 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
     decode exactly as they do on the GPU — the bias qwen structurally can't take.
     And ggml's runtime SIMD dispatch makes one source run on no-AVX2 x86 and ARM
     NEON, so the same rung serves a Pi-class home host
-    (`docs/research/2026-06-28-stt-host-decision.md`). Model via *Réglages*
-    (`whispercpp_model`, `base` default).
+    (`docs/research/2026-06-28-stt-host-decision.md`). Model via
+    *Réglages › Modèle* (`whispercpp_model`, `base` default).
   - [Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) via
     [antirez/qwen-asr](https://github.com/antirez/qwen-asr), a pure-C engine
     (OpenBLAS) — the deeper fallback when whisper.cpp isn't installed.
@@ -337,7 +347,9 @@ git clone https://github.com/PLNech/TuParles && cd TuParles
 poetry install --with cuda --with wayland
 git clone --depth 1 https://github.com/antirez/qwen-asr vendor/qwen-asr
 make -C vendor/qwen-asr blas
-# model weights: see install.sh for the five files to fetch into models/
+# model weights: see install.sh for the five Qwen files to fetch into models/
+#   (the whisper.cpp / MLX rungs: Réglages › Modèle downloads and
+#   sha256-verifies them from inside the app)
 cp vocab.example.txt vocab.txt           # then add your own names/jargon
 bash scripts/install_desktop.sh          # Linux launcher (optional)
 bash scripts/install_macos_app.sh        # macOS: /Applications/TuParles.app

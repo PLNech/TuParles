@@ -62,6 +62,10 @@ IS_MACOS = sys.platform == "darwin"
 QWEN_BINARY = REPO_ROOT / "vendor" / "qwen-asr" / "qwen_asr"
 QWEN_MODEL_DIR = REPO_ROOT / "models" / "qwen3-asr-0.6b"
 
+# Where the Réglages « Modèle » page lands verified downloads (model_store.py):
+# the same models/ home qwen uses. Git-ignored (models/), local by construction.
+MODELS_DIR = REPO_ROOT / "models"
+
 # Spike result: BLAS plateaus at the P-core thread count on the i9-13900H.
 QWEN_THREADS = 14
 
