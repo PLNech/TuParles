@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased — the model ladder
+
+### Added
+- **Réglages › Modèle: the download ladder on the desktop.** The pattern the
+  Android app shipped (`ModelCatalog.kt`), ported: one honest line per model
+  ("le plus rapide, le plus brouillon"), exact byte sizes, and exactly one
+  recommended default — large-v3-turbo MLX, the shipped `mlx_model`. The
+  ladder covers both rungs that read a model setting: the Apple Silicon GPU
+  rung (MLX, `mlx_model`) and the whisper.cpp CPU rung (`whispercpp_model`),
+  each selectable without downloading (the engine resolves the HF repo id /
+  whisper.cpp name itself, as it always has) or from a **sha256-verified**
+  local copy in `models/` (`model_catalog.py` is the pure-data ladder,
+  `model_store.py` the download → verify → activate gate, ported from the
+  Android `ModelStore`). Bytes stream to a `.part` next to their destination
+  and are renamed into place only after the catalog digest matches — an
+  interrupted or altered download is deleted, never activated. An existing
+  model file is never overwritten silently: the page asks, and even a
+  confirmed replace removes the old file only after the new one verified.
+  The absolute-path field keeps the total override the desktop always had.
+  Switching a model applies **after relaunching TuParles** — the engine
+  loads once at boot, and the page says so rather than promising a next-take
+  switch it can't deliver. Known limitation: the Linux CUDA rung keeps its
+  fixed large-v3-turbo (no ladder yet); the MLX entries were verified against
+  the Hugging Face API at authoring time (sizes + git-LFS digests), and the
+  ggml sizes/digests are mirrored from the Android catalog — the same files,
+  cross-checked by a real download of `ggml-tiny-q5_1.bin`.
+
 ## 0.5.2 — 2026-11-01 · the Mac sprint
 
 ### Added
