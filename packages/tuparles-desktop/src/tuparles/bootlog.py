@@ -52,9 +52,17 @@ def redirect_if_headless() -> Path | None:
     log.write(banner.encode())
     # Re-wrap the Python-level objects: sys.stdout may already be a TextIO
     # bound to fd 1; a fresh TextIOWrapper guarantees writes route here even
-    # if something swapped the objects before we ran.
-    sys.stdout = open(1, "w", buffering=1, closefd=False)  # noqa: SIM115 — lives for the process
-    sys.stderr = open(2, "w", buffering=1, closefd=False)  # noqa: SIM115 — same
+    # if something swapped the objects before we ran. Explicit utf-8: launchd
+    # sets no LANG/LC_CTYPE, so the implied locale encoding is ASCII — the
+    # first banner with an em-dash died on UnicodeEncodeError before the
+    # daemon ever imported (2026-11-14 boot). errors=replace so a stray
+    # binary byte can never kill the boot again.
+    sys.stdout = open(  # noqa: SIM115 — lives for the process
+        1, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False
+    )
+    sys.stderr = open(  # noqa: SIM115 — same
+        2, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False
+    )
     return LOG_FILE
 
 

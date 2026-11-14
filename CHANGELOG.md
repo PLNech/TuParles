@@ -60,6 +60,13 @@
   only speaks at boot is a gate you can't see.
 
 ### Fixed
+- **The boot log killed the boot it was built to witness.** Under launchd
+  the environment has no `LANG`/`LC_CTYPE`, so the headless redirect's
+  re-wrapped stdout defaulted to ASCII — and the first banner with an
+  em-dash (`TuParles 0.5.2 — headless boot`) died on `UnicodeEncodeError`
+  before the daemon imported anything (2026-11-14 boot). The redirect now
+  wraps both streams utf-8 with `errors="replace"`: no byte can kill a
+  headless boot again.
 - **The tray menu offered Réglages twice, the first one dead.** An orphan
   `addAction` whose reference was reassigned on the next line — a second
   click target wired to nothing. One entry remains, the connected one.
