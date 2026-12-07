@@ -850,5 +850,28 @@
     "id": "desktop-model-ladder",
     "subject": "Réglages Modèle page: Android ModelCatalog pattern ported — sha256 verify-before-activate store, honest relaunch copy, custom-path override — merged 4bdc92f",
     "completedAt": "2026-11-13"
+  },
+  {
+    "id": "bootlog-utf8-locale",
+    "subject": "Headless boot died on UnicodeEncodeError: launchd sets no locale so bootlog's re-wrapped stdout was ASCII; force utf-8 + errors=replace on both streams — 4cb0045",
+    "completedAt": "2026-11-14"
+  },
+  {
+    "id": "macos-locale-paste-mojibake",
+    "subject": "Shipped app pasted accented takes as Mac Roman (√† for à): GUI/launchd launches carry no LANG/LC_CTYPE and pbcopy decodes UTF-8 with the C-locale fallback; locale_env forces a UTF-8 child env (LC_ALL > LC_CTYPE > LANG) + startup hook, explicit UTF-8 bytes; real pbcopy round-trip from an empty env on the macOS CI cell — f04142a",
+    "completedAt": "2026-12-07",
+    "learnings": "A smoke test that inherits the dev shell's environment is not testing the app the user launches from Spotlight. LC_ALL beats LC_CTYPE (verified against real pbcopy), so a helper that only ever sets LC_CTYPE looks correct and stays broken under LC_ALL=C. The two halves are both load-bearing: explicit encode('utf-8') on Python's side, and a UTF-8 locale for the converting child; either alone leaves the other to reintroduce the bug. The regression test must start from an EMPTY environment — that is the whole point."
+  },
+  {
+    "id": "doctor-no-auth-prompt",
+    "subject": "`tuparles doctor` raised a macOS authorisation dialog from a read-only check: sfltool dumpbtm needs admin; now `sudo -n`, which fails soft to a Settings pointer — 0d66d86",
+    "completedAt": "2026-12-07",
+    "learnings": "A read-only diagnostic must never block behind a GUI prompt — and a pytest smoke test that calls it will hang the suite on someone's desk. `sudo -n` is the structural form of 'probe if it's free, otherwise say you couldn't': it cannot prompt, so the failure mode is a warning, not a password dialog."
+  },
+  {
+    "id": "version-single-source-structural",
+    "subject": "VERSION is the single source; scripts/version.py set|bump writes every surface and check proves them (pyprojects, packaged VERSION, lock path deps, bundle $VERSION, CHANGELOG header); pytest pin + release --tag gate; app_version reads packaged VERSION; cut 0.6.0 — 51cf424",
+    "completedAt": "2026-12-07",
+    "learnings": "The 0.5.1 lesson repeated structurally: a version lives wherever tooling reads it. Enforce it with a single file plus a checker in the test suite AND at the release tag, not with discipline; a bump that writes every surface (and a check that proves it) is the only version memory that survives sessions. Read the version from the packaged file next to the code, not importlib.metadata, because dist-info only re-stamps on poetry lock + install."
   }
 ]
