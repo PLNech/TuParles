@@ -48,6 +48,26 @@ Two tiers, on purpose:
 - **The UI fades into the background.** No windows that steal focus, no
   configuration palaces. One bubble, one tray glyph.
 
+## Releases
+
+The version lives in `VERSION` (repo root) and nowhere else by hand.
+`scripts/version.py` writes every surface and proves they agree:
+
+```bash
+poetry run python scripts/version.py bump minor  # VERSION, both pyprojects,
+                                                 # packaged VERSION, poetry.lock,
+                                                 # and the CHANGELOG header
+poetry install                                   # re-stamp installed metadata
+git add -A && git commit -m "release: v0.7.0"
+git tag v0.7.0 && git push origin v0.7.0
+```
+
+`check` runs in CI (`tests/test_version.py`) and again on the pushed tag in
+`release.yml` — a tag that disagrees with the code cannot publish. Semver:
+breaking → major, new features → minor, fixes → patch. `bump` requires the
+CHANGELOG's top section to be `## Unreleased — <title>`; it renames it to the
+release header the notes are cut from.
+
 ## PRs
 
 - Keep them scoped: one behavior change per PR.
