@@ -1,0 +1,89 @@
+"""Structural versioning: `VERSION` is the one truth, every surface agrees.
+
+The 0.5.1 bug (tray said v0.3.0 while running 0.5.0) was a version living in
+as many places as the tooling reads it, with the last one to update being the
+one the UI shows. These tests make drift a red suite on every CI cell, and the
+release workflow runs the same check against the pushed tag.
+"""
+
+import importlib.util
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load_version_script():
+    spec = importlib.util.spec_from_file_location(
+        "tuparles_version", ROOT / "scripts" / "version.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+version_script = _load_version_script()
+
+
+def test_every_surface_agrees():
+    assert version_script.check_all() == []
+
+
+def test_release_tag_checks_out():
+    current = version_script.read_version()
+    assert version_script.check_all(tag=f"v{current}") == []
+
+
+def test_a_wrong_tag_is_refused():
+    errors = version_script.check_all(tag="v0.0.0")
+    assert any("tag v0.0.0" in error for error in errors)
+
+
+def test_semver_validation():
+    for good in ("0.6.0", "1.0.0", "10.20.30", "1.2.3-rc.1", "1.2.3+build.5"):
+        assert version_script.validate_semver(good) == good
+    for bad in ("0.6", "v0.6.0", "0.6.0.1", "banana", "01.2.3"):
+        with pytest.raises(version_script.VersionError):
+            version_script.validate_semver(bad)
+
+
+@pytest.mark.parametrize(
+    "current,part,expected",
+    [
+        ("0.6.0", "major", "1.0.0"),
+        ("0.6.0", "minor", "0.7.0"),
+        ("0.6.0", "patch", "0.6.1"),
+        ("1.2.3", "patch", "1.2.4"),
+    ],
+)
+def test_next_version(current, part, expected):
+    assert version_script.next_version(current, part) == expected
+
+
+def test_tray_reads_the_running_code_not_stale_metadata():
+    # app_version() prefers the packaged VERSION next to the module, so a
+    # stale dist-info (the 0.5.1 bug) cannot make the tray lie.
+    from tuparles import bugreport
+
+    assert bugreport.app_version() == version_script.read_version()
+
+
+def test_install_script_substitutes_version_and_carries_no_copy():
+    text = (ROOT / "scripts" / "install_macos_app.sh").read_text(encoding="utf-8")
+    assert "<string>$VERSION</string>" in text
+    assert not re.search(r"<string>\d+\.\d+\.\d+</string>", text)
+
+
+def test_the_packaged_version_ships_in_the_wheel():
+    data = tomllib.loads(
+        (ROOT / "packages" / "tuparles-desktop" / "pyproject.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    includes = data["tool"]["poetry"].get("include", [])
+    assert any(entry.get("path") == "src/tuparles/VERSION" for entry in includes), (
+        "the packaged VERSION must ship, or a wheel falls back to metadata"
+    )

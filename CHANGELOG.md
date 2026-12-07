@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — leanify and the encrypted corpus
+## 0.6.0 — 2026-12-07 · leanify and the encrypted corpus
 
 ### Added
 - **`tuparles doctor` — the post-install test, runnable any time.** Bundle
@@ -88,9 +88,22 @@
   `addAction` whose reference was reassigned on the next line — a second
   click target wired to nothing. One entry remains, the connected one.
 
-## Unreleased — 2026-11-13 · the language-flip fix
+### Infra
+- **One version, checked, never remembered.** `VERSION` at the repo root is
+  now the single source of truth. `scripts/version.py set|bump` writes both
+  `pyproject.toml`s and the packaged `VERSION` the app displays, and
+  refreshes the lock; `check` proves the lock's path entries, the macOS
+  bundle's substitution and the CHANGELOG header all agree. A pytest pin runs
+  `check` in CI, and the release workflow runs `check --tag` before
+  publishing — a tag that does not match the code cannot ship. The tray now
+  reads the packaged `VERSION` (the running code), not `importlib.metadata`,
+  whose dist-info lags until `poetry lock` + `poetry install`. This cut is
+  overdue: four `## Unreleased` sprints had accumulated after v0.5.2, which
+  is why the app still said v0.5.2.
 
-### Fixed
+### 2026-11-13 · the language-flip fix
+
+#### Fixed
 - **A 154-second all-English take decoded entirely into French — wholesale
   translation, not mishearing.** Four compounding defects, all found in the
   forensics and all fixed (`docs/research/2026-11-13-language-flip-forensics.md`):
@@ -116,7 +129,7 @@
   confidence — a side effect of the dead detection above; the writer was
   already persisting what the engines supplied.
 
-### Added
+#### Added
 - **`language_lock` setting** (`""` auto by default, `"fr"`/`"en"`/…): forces
   the decode language for the take AND the live preview on every engine that
   has a language surface, bypassing detection entirely — a structural
@@ -125,9 +138,9 @@
   (the Réglages page is another lane's); see the README's code-switching
   section.
 
-## Unreleased — the lexicon sprint
+### the lexicon sprint
 
-### Added
+#### Added
 - **A curated tech lexicon biases decoding toward the right spellings.**
   The recurring proper-noun mishears ("Algolier" for Algolia, "GORUCK" for
   Grok, "Huggie Place" for Hugging Face) now meet a versioned lexicon of
@@ -149,9 +162,9 @@
   a byte-identical no-op. Design notes:
   docs/research/2026-11-13-tech-lexicon-config-as-code.md.
 
-## Unreleased — the model ladder
+### the model ladder
 
-### Added
+#### Added
 - **Réglages › Modèle: the download ladder on the desktop.** The pattern the
   Android app shipped (`ModelCatalog.kt`), ported: one honest line per model
   ("le plus rapide, le plus brouillon"), exact byte sizes, and exactly one

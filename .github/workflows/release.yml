@@ -13,6 +13,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # A tag is a promise: vX.Y.Z must equal VERSION, every pyproject, the
+      # lock's path entries, and the CHANGELOG's top header. Refuse to publish
+      # a release whose code says otherwise (scripts/version.py check --tag).
+      - name: Version must match the tag and the CHANGELOG
+        run: python3 scripts/version.py check --tag "$GITHUB_REF_NAME"
+
       # Publish the CURATED CHANGELOG section as the release notes, not GitHub's
       # commit-list auto-notes — so a release reads like the documentary the team
       # writes, not a raw log. We extract the top `## …` block (same rule as

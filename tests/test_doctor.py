@@ -34,6 +34,28 @@ def test_login_item_check_never_prompts(monkeypatch) -> None:
     assert rows[0][0] == "?"  # no ticket → warning, not a failed install
 
 
+def test_version_row_reports_the_running_code() -> None:
+    from tuparles.bugreport import app_version
+    from tuparles.doctor import _check_version
+
+    rows: list[tuple[str, str, str]] = []
+    _check_version(rows)
+    assert rows[0][2] == app_version()
+
+
+def test_version_row_flags_stale_metadata(monkeypatch) -> None:
+    # The 0.5.1 bug: dist-info lags behind the code. doctor must say so.
+    import importlib.metadata
+
+    from tuparles.doctor import _check_version
+
+    monkeypatch.setattr(importlib.metadata, "version", lambda _name: "0.0.0")
+    rows: list[tuple[str, str, str]] = []
+    _check_version(rows)
+    assert rows[0][0] == "?"
+    assert "poetry install" in rows[0][2]
+
+
 def test_locale_row_flags_a_non_utf8_environment(monkeypatch) -> None:
     # A bare/C locale is the mojibake setup: pbcopy decodes UTF-8 as Mac Roman.
     from tuparles.doctor import _check_locale

@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "tuparles"
-version = "0.5.2"
+version = "0.6.0"
 description = "Local push-to-talk dictation for Fr-En code-switchers. Speak, see, ship."
 authors = ["PLNech <PLNech@users.noreply.github.com>"]
 readme = "README.md"
@@ -8,6 +8,12 @@ readme = "README.md"
 # packages/tuparles-core/pyproject.toml for why. Desktop modules + the optional
 # nlp/ layer share the `tuparles` namespace with tuparles-core.
 packages = [{ include = "tuparles", from = "src" }]
+# The running code's version, read by bugreport.app_version() — written from
+# the repo's VERSION by scripts/version.py, shipped so a wheel can still say
+# which code it is. See scripts/version.py check.
+include = [
+    { path = "src/tuparles/VERSION", format = ["sdist", "wheel"] },
+]
 
 [tool.poetry.dependencies]
 python = ">=3.11,<3.15"

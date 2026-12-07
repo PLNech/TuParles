@@ -21,10 +21,24 @@ from tuparles.config import IS_WAYLAND
 
 REPO = "PLNech/TuParles"
 _NEW_ISSUE = f"https://github.com/{REPO}/issues/new"
+_VERSION_FILE = Path(__file__).resolve().parent / "VERSION"
 
 
 def app_version() -> str:
-    """Installed package version, or '?' from a bare checkout."""
+    """The version of the code that is RUNNING, or '?' from an odd install.
+
+    The packaged `VERSION` file sits next to this module and is written by
+    `scripts/version.py` from the repo's single source of truth. It is read
+    first on purpose: the `.app` imports the checkout, so this is the truth
+    even when `importlib.metadata`'s dist-info lags — Poetry only re-stamps
+    path-dependency metadata on `poetry lock` + `poetry install`, which is
+    how the tray once said v0.3.0 while running 0.5.0. Metadata stays the
+    fallback for a wheel that lacks the file.
+    """
+    try:
+        return _VERSION_FILE.read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
     try:
         from importlib.metadata import version
 

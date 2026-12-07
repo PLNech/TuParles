@@ -51,6 +51,7 @@ def run_doctor() -> int:
         _check_crash_reports(rows)
         _check_boot_log(rows)
     _check_locale(rows)
+    _check_version(rows)
     _check_instance_lock(rows)
 
     for mark, subject, detail in rows:
@@ -229,6 +230,34 @@ def _check_locale(rows: list[tuple[str, str, str]]) -> None:
             "locale",
             f"{value or '(unset)'} — text children may mangle accents "
             f"(macOS pbcopy → Mac Roman); the daemon forces UTF-8 at boot",
+        )
+    )
+
+
+def _check_version(rows: list[tuple[str, str, str]]) -> None:
+    """The running code's version, and whether the installed metadata agrees.
+
+    `app_version()` reads the packaged VERSION (the code that is executing);
+    Poetry only re-stamps dist-info on `poetry lock` + `poetry install`, so a
+    stale metadata number must be visible, not silently shown by the tray
+    (the v0.3.0-while-running-0.5.0 bug). Read-only."""
+    from tuparles.bugreport import app_version
+
+    running = app_version()
+    try:
+        from importlib.metadata import version as dist_version
+
+        installed = dist_version("tuparles")
+    except Exception:
+        installed = "?"
+    if installed == "?" or installed == running:
+        rows.append((_OK, "version", running))
+        return
+    rows.append(
+        (
+            _WARN,
+            "version",
+            f"{running} (installed metadata says {installed} — run poetry install)",
         )
     )
 

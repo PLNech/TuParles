@@ -14,6 +14,10 @@ EXEC="$VENV/bin/tuparles"
   echo "error: $EXEC not found — run 'poetry install --with mlx' first" >&2
   exit 1
 }
+# The bundle reports the repo's version, never a copy of its own: the plist is
+# read by Finder/System Settings and must agree with VERSION (see
+# scripts/version.py check).
+VERSION="$(cat "$REPO/VERSION")"
 
 MACOS="$APP/Contents/MacOS"
 RES="$APP/Contents/Resources"
@@ -99,7 +103,7 @@ sips -z 256 256 "$REPO/packaging/tuparles.png" --out "$ICONSET/icon_256x256.png"
 iconutil -c icns "$ICONSET" -o "$RES/tuparles.icns"
 rm -rf "$(dirname "$ICONSET")"
 
-cat > "$APP/Contents/Info.plist" << 'EOF'
+cat > "$APP/Contents/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -111,9 +115,9 @@ cat > "$APP/Contents/Info.plist" << 'EOF'
   <key>CFBundleIdentifier</key>
   <string>pl.nech.tuparles</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>$VERSION</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.5.2</string>
+  <string>$VERSION</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleExecutable</key>
