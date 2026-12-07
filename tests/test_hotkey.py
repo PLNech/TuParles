@@ -217,7 +217,9 @@ def test_factory_mac_backend_setting(monkeypatch):
 
     monkeypatch.setattr(hotkey, "IS_MACOS", True)
     monkeypatch.setattr(
-        settings_mod, "get", lambda key: "pynput" if key == "hotkey_mac_backend" else None
+        settings_mod,
+        "get",
+        lambda key: "pynput" if key == "hotkey_mac_backend" else None,
     )
     assert isinstance(hotkey.HotkeyListener(lambda: None), hotkey._PynputListener)
     monkeypatch.setattr(
