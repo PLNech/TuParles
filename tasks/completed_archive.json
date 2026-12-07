@@ -873,5 +873,11 @@
     "subject": "VERSION is the single source; scripts/version.py set|bump writes every surface and check proves them (pyprojects, packaged VERSION, lock path deps, bundle $VERSION, CHANGELOG header); pytest pin + release --tag gate; app_version reads packaged VERSION; cut 0.6.0 — 51cf424",
     "completedAt": "2026-12-07",
     "learnings": "The 0.5.1 lesson repeated structurally: a version lives wherever tooling reads it. Enforce it with a single file plus a checker in the test suite AND at the release tag, not with discipline; a bump that writes every surface (and a check that proves it) is the only version memory that survives sessions. Read the version from the packaged file next to the code, not importlib.metadata, because dist-info only re-stamps on poetry lock + install."
+  },
+  {
+    "id": "release-title-from-changelog",
+    "subject": "v0.6.0 published with an empty release name (gh release create without --title); the workflow now derives the title from the CHANGELOG header — 76b1be7",
+    "completedAt": "2026-12-07",
+    "learnings": "`gh release create TAG` does not use the tag as the release name; it leaves the name empty, which reads as an unnamed release and needed a manual `gh release edit --title`. Notes and title should come from the same source: the header the notes are cut from. Fixed by hand on v0.6.0, fixed structurally for the next cut."
   }
 ]
