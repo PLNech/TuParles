@@ -60,6 +60,23 @@
   only speaks at boot is a gate you can't see.
 
 ### Fixed
+- **Accented takes pasted as mojibake from the shipped app.** macOS gives a
+  GUI launch (Spotlight, Finder, login item) and a launchd daemon no
+  `LANG`/`LC_CTYPE`; `pbcopy` then decodes its stdin with the C locale's
+  fallback charset — Mac Roman — so `à même, plutôt` landed on the pasteboard
+  as `√† m√™me, plut√¥t`. Terminal smoke tests never saw it: the shell
+  supplies a UTF-8 locale, the shipped app does not. The paste path now gives
+  every child a UTF-8 env (`locale_env.py`, precedence-correct for
+  `LC_ALL`/`LC_CTYPE`/`LANG`), the daemon installs one at first breath, and
+  text crosses the Python boundary as explicit UTF-8. `tuparles doctor` gains
+  a `locale` row, and a real `pbcopy`→`pbpaste` round-trip under an empty
+  environment runs on the macOS CI cell — the test a terminal smoke test
+  could not be.
+- **`tuparles doctor` no longer asks for your password.** Its login-item
+  probe ran `sfltool dumpbtm`, which needs admin on recent macOS and raises
+  an authorisation dialog when unprivileged — a read-only diagnostic hung a
+  test suite behind a GUI prompt. It now runs `sudo -n` and fails soft to a
+  warning pointing at Réglages → Général → Ouverture.
 - **The boot log killed the boot it was built to witness.** Under launchd
   the environment has no `LANG`/`LC_CTYPE`, so the headless redirect's
   re-wrapped stdout defaulted to ASCII — and the first banner with an

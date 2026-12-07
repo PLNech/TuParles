@@ -437,8 +437,11 @@ its boot story and any death to `~/Library/Logs/TuParles/daemon.log`; start
 there when the tray icon is missing. For the full picture — a per-setup
 tool matrix, the X11/Wayland fallback chains, and fixes by symptom (nothing
 pastes, accented-take freeze, queued take in the wrong window) — see
-**[docs/CROSS_ENV.md](docs/CROSS_ENV.md)**. Hitting a bug? `tuparles report
-"summary"` opens an issue pre-filled with your environment + capability line.
+**[docs/CROSS_ENV.md](docs/CROSS_ENV.md)**. Accents that paste as `√†`
+instead of `à` mean the app is running without a UTF-8 locale — current
+builds force one at boot, and `tuparles doctor` prints the effective
+`locale` row. Hitting a bug? `tuparles report "summary"` opens an issue
+pre-filled with your environment + capability line.
 
 ## Personal glossary
 
