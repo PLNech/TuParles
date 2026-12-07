@@ -138,6 +138,26 @@
   (the Réglages page is another lane's); see the README's code-switching
   section.
 
+### 2026-12-07 · the take's own vote
+
+#### Fixed
+- **A 160-second French take was decoded end to end as English.** The Mac
+  engine conditions the whole buffer on one language, and its "confident
+  whole-buffer detection" was really the take's first 30 seconds — one window
+  read `en` at 0.98 and Whisper translated the remaining two minutes (the
+  stored live partial, correct French from late in the take, is the proof).
+  The per-segment guard could not help: with en+fr selected it only re-encoded
+  segments whose language was *outside* the selection, and it re-encoded
+  toward the dominant — the very token that caused the translation. Detection
+  now samples evenly spaced 30 s windows across the take (capped at six) and
+  takes a confidence-weighted plurality, so one wrong window cannot outvote
+  the rest; on a mixed take, a segment confidently in another *selected*
+  language is re-encoded in its own language, preserving a genuine code-switch
+  instead of translating it (a monolingual take is left alone — there a
+  within-selection reading is far more likely a flaky window). Measured cost:
+  ~0.6 s on a 160 s take (+7%). Forensics and evidence:
+  `docs/research/2026-12-07-long-take-language-vote.md`.
+
 ### the lexicon sprint
 
 #### Added
