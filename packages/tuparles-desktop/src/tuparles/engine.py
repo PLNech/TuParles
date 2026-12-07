@@ -62,6 +62,31 @@ TUNED_VAD_PARAMETERS = {
     "max_speech_duration_s": 30,
 }
 
+# Whisper's encoder sees one 30 s window, so a buffer longer than this gets a
+# language vote from evenly spaced windows rather than the first one alone.
+# Forensics 2026-12-07: a 160 s French take whose first window read en at 0.98
+# was decoded end to end as English (wholesale translation); the live
+# partials, spanning the rest of the take, had been French all along.
+LANG_WINDOW_S = 30
+LANG_VOTE_MAX_WINDOWS = 6
+
+
+def _detect_window_starts(n_samples: int) -> list[int]:
+    """Sample starts for the language vote: one window for a short buffer,
+    evenly spaced windows (aligned to the buffer's end) for a long one.
+
+    `round` rather than ceil: a take barely over 30 s keeps its single window
+    instead of paying for a second one that mostly overlaps the first.
+    """
+    window = LANG_WINDOW_S * SAMPLE_RATE
+    if n_samples <= window:
+        return [0]
+    count = max(1, min(LANG_VOTE_MAX_WINDOWS, round(n_samples / window)))
+    if count == 1:
+        return [0]
+    span = n_samples - window
+    return [round(i * span / (count - 1)) for i in range(count)]
+
 
 def _sticky_window_language(model, tracker, pcm):
     """One window's language for the PARTIAL path: detect once (restricted to
@@ -454,6 +479,9 @@ class MlxEngine:
         )
         self._repo = name
         self._partial_lang = StickyLanguage()
+        # Set by `_language(final=True)`: the take's confident windows disagreed.
+        # Gates the per-segment within-selection repair (see the guard).
+        self._take_mixed = False
         self.last_segments: list = []
 
     def reset_partial_language(self) -> None:
@@ -470,14 +498,53 @@ class MlxEngine:
     def _detect(self, pcm: np.ndarray) -> tuple[str | None, float | None]:
         """Raw (language, prob) detection on this buffer — no tracker, no lock.
 
-        One encoder pass on the pad_or_trim'd mel: the first ~30 s of the
-        buffer decide (the detector sees one window). Shared by the final's
-        own whole-buffer detection and the per-segment flip validation.
-        Restricted to the user's selected languages via `pick_language`; a
-        failed detection reports (None, None) rather than crashing a take.
+        One encoder pass per sampled window, and the WHOLE buffer votes: evenly
+        spaced 30 s windows each pick their restricted-best language, and the
+        plurality (weighted by each window's confidence) wins. One wrong first
+        window can no longer decide a long take — that was the 2026-12-07
+        failure, a 160 s French take decoded as English because its first
+        30 s read en at 0.98. Short buffers keep the single-window path
+        exactly. Shared by the final's own detection and the per-segment flip
+        validation. Restricted to the user's selected languages via
+        `pick_language`; a failed detection reports (None, None) rather than
+        crashing a take.
         """
+        lang, prob, _mixed = self._detect_vote(pcm)
+        return lang, prob
+
+    def _detect_vote(self, pcm: np.ndarray) -> tuple[str | None, float | None, bool]:
+        """`_detect` plus the flag the repair pass needs: did confident windows
+        disagree? A mixed take is the only one where a within-selection segment
+        may legitimately be in another language; on a monolingual take the same
+        reading is far more likely a flaky window, and re-encoding on it would
+        translate good text."""
         if self._mlxt is None:
-            return None, None
+            return None, None, False
+        window_samples = LANG_WINDOW_S * SAMPLE_RATE
+        allowed = settings.get("languages") or []
+        votes: dict[str, float] = {}
+        confident: set[str] = set()
+        windows = 0
+        for start in _detect_window_starts(pcm.size):
+            pairs = self._detect_probs(pcm[start : start + window_samples])
+            if not pairs:
+                continue
+            lang, prob = pick_language(pairs, allowed)
+            if lang is None:
+                continue
+            votes[lang] = votes.get(lang, 0.0) + float(prob)
+            if float(prob) >= PARTIAL_LANG_CONFIDENCE:
+                confident.add(lang)
+            windows += 1
+        if not votes or windows == 0:
+            return None, None, False
+        lang = max(votes, key=votes.get)
+        # Mean per-window confidence for the winner: same scale as one window's
+        # raw prob, so the shared PARTIAL_LANG_CONFIDENCE floor keeps meaning.
+        return lang, votes[lang] / windows, len(confident) > 1
+
+    def _detect_probs(self, pcm: np.ndarray) -> list[tuple[str, float]] | None:
+        """The probability table for ONE 30 s window, or None on failure."""
         try:
             model = self._mlxt.ModelHolder.model
             mel = self._mlx.audio.log_mel_spectrogram(
@@ -485,10 +552,9 @@ class MlxEngine:
             )
             window = self._mlx.audio.pad_or_trim(mel, self._mlx.audio.N_FRAMES, axis=-2)
             _, probs = model.detect_language(window)
-            pairs = [(lang, float(prob)) for lang, prob in dict(probs).items()]
+            return [(lang, float(prob)) for lang, prob in dict(probs).items()]
         except Exception:
-            return None, None
-        return pick_language(pairs, settings.get("languages") or [])
+            return None
 
     def _language(
         self, pcm: np.ndarray, *, final: bool = False
@@ -498,17 +564,20 @@ class MlxEngine:
         The language_lock or a single selected language forces the pick —
         no detection at all. Zero or several selected: detect on this buffer.
         A PARTIAL feeds the sticky tracker, so one noisy window cannot flip
-        the preview. The FINAL decode owns its language: its own whole-buffer
-        detection wins whenever it is CONFIDENT, even against the state the
-        partials' tracker locked — two flaky windows during noisy partials
-        must not decide a 154 s take (2026-11-13 forensics). An unconfident
-        detection defers to the tracker: stickier than one doubtful read.
+        the preview. The FINAL decode owns its language: its whole-buffer
+        vote (`_detect_vote` samples windows across the take) wins whenever it
+        is CONFIDENT — the vote is never one 30 s read, and never the state
+        noisy partials locked. An unconfident vote defers to the tracker:
+        stickier than one doubtful read.
         """
         forced = self._forced_language()
         if forced is not None:
             return forced, None
-        detected, prob = self._detect(pcm)
+        detected, prob, mixed = self._detect_vote(pcm)
         if final:
+            # The repair pass reads this: only a take whose confident windows
+            # disagree can legitimately hold a segment in another language.
+            self._take_mixed = mixed
             if (
                 detected is not None
                 and prob is not None
@@ -565,16 +634,21 @@ class MlxEngine:
     def _validate_and_correct_segments(
         self, result: dict, language: str | None, audio: np.ndarray
     ) -> None:
-        """Detect and fix segment-level translation flips, in place.
+        """Detect and fix segment-level language mismatches, in place.
 
-        Each segment's audio chunk is re-detected; one whose confident
-        language is outside the user's selection and ≠ the take's dominant
-        language was decoded in translator mode and is re-encoded with the
-        dominant language forced. A forced decode needs no validation (the
-        conditioning token is the thing that flips; re-encoding with the same
-        forced language would reproduce the same text), so this only runs on
-        auto/multi-selected takes. Failures keep the original — a correction
-        must never cost the take.
+        Each segment's audio chunk is re-detected. A segment confidently in the
+        take's dominant language is left alone. One confidently in a language
+        OUTSIDE the selection was decoded in translator mode toward something
+        the user does not speak, and is re-encoded with the dominant forced. A
+        segment confidently in another language the user SELECTED is re-encoded
+        in its own language (a code-switch, or the flip that translated it —
+        forcing the dominant would reproduce the translation) — but only on a
+        MIXED take, one whose own confident windows disagreed; on a monolingual
+        take that reading is far more likely a flaky window. A forced decode
+        needs no validation (the conditioning token is the thing that flips;
+        re-encoding with the same forced language would reproduce the same
+        text), so this only runs on auto/multi-selected takes. Failures keep
+        the original — a correction must never cost the take.
         """
         if self._mlxt is None:
             return
@@ -603,12 +677,24 @@ class MlxEngine:
                 or seg_prob < PARTIAL_LANG_CONFIDENCE
             ):
                 continue
-            flipped = (
-                (seg_lang not in sel_set and seg_lang != dominant)
-                if sel_set is not None
-                else seg_lang != dominant
-            )
-            if not flipped:
+            if seg_lang == dominant:
+                continue
+            if sel_set is not None and seg_lang not in sel_set:
+                # Outside the user's selection: likely a flip or a hallucination
+                # into a language they do not use — re-encode toward the take.
+                target = dominant
+            elif self._take_mixed:
+                # The take's confident windows disagreed: this is a genuinely
+                # mixed take, and the segment's audio is in another language the
+                # user speaks — a code-switch, or the flip that translated it.
+                # Re-encode in the segment's own language; forcing the dominant
+                # is what translated it in the first place (2026-12-07).
+                target = seg_lang
+            elif sel_set is None:
+                target = dominant  # legacy auto-mode repair, no selection
+            else:
+                # Monolingual take: a within-selection reading is far more
+                # likely a flaky window than a real switch. Leave it alone.
                 continue
             try:
                 re_encode = self._mlx.transcribe(
@@ -618,11 +704,15 @@ class MlxEngine:
                     fp16=True,
                     temperature=0.0,
                     condition_on_previous_text=False,
-                    language=dominant,
+                    initial_prompt=_vocab_prompt(),
+                    language=target,
                 )
                 text = (re_encode.get("text") or "").strip()
                 if text:
                     seg["text"] = text
+                    # The old words describe the old text; drop them rather
+                    # than hand the doubt UI spans that no longer line up.
+                    seg["words"] = []
                     corrected = True
             except Exception:
                 pass  # keep original on re-encode failure

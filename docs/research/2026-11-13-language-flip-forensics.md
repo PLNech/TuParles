@@ -59,7 +59,11 @@ had already been flickering between languages during the take.
   case is *not* caught here — with both languages selected, a legitimate
   mid-take code-switch is indistinguishable from a flip without judging
   meaning — it is caught upstream by the final's own confident detection
-  conditioning the decode correctly in the first place.
+  conditioning the decode correctly in the first place. **Update 2026-12-07:**
+  that upstream detection was only the take's first 30 s, and a real 160 s
+  French take read `en` at 0.98 there; see
+  `2026-12-07-long-take-language-vote.md` for the multi-window vote and the
+  within-selection segment correction that now cover it.
 - **Language-gated carryover** (`carryover_context`): the tail only rides into
   a take whose pre-decode language matches the carried text's. The take's side
   is whatever is knowable before decoding — the lock, a single selected

@@ -80,6 +80,16 @@ def test_command_seed_default_is_the_builtin():
     assert "slash precompact" in out  # the case that rescued take 16
 
 
+def test_command_seed_keeps_the_spoken_word_form():
+    # Measured 2026-12-08: literal "/pre-compact" entries lost the acoustic
+    # rescue on a French voice ("Sash compact", "Slash-Prepact", and prose
+    # "qualité slash prix" → "qualité-prix"). The spoken phrase + the
+    # post-decode rewrite is the pair that works, so this pins the decision.
+    assert seed_prompt.COMMAND_SEED
+    assert all(c.startswith("slash") for c in seed_prompt.COMMAND_SEED)
+    assert "slash precompact" in seed_prompt.COMMAND_SEED
+
+
 def test_gate_reads_setting(monkeypatch):
     monkeypatch.setattr(seed_prompt.settings, "get", lambda key: True)
     out = seed_prompt.initial_prompt(manual=["m"], seeds=["s"], commands=[], lexicon=[])

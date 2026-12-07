@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from tuparles import engine
-from tuparles.engine import MlxEngine, _words_from_mlx
+from tuparles.engine import MlxEngine, _detect_window_starts, _words_from_mlx
 from tuparles.transcription import Transcription
 
 
@@ -179,6 +179,56 @@ def test_final_unconfident_detection_defers_to_sticky(monkeypatch):
     assert out.language_prob is None  # honest: no confident prob to report
 
 
+def test_detection_window_sampling_covers_the_take():
+    """One window for a short buffer; evenly spaced windows to the take's end
+    for a long one, capped so a monologue can't cost unbounded encoder passes."""
+    assert _detect_window_starts(16_000) == [0]
+    starts = _detect_window_starts(160 * 16_000)
+    assert len(starts) == 5
+    assert starts[0] == 0
+    assert starts[-1] + 30 * 16_000 == 160 * 16_000
+    assert len(_detect_window_starts(600 * 16_000)) == 6  # the cap
+
+
+def test_long_take_vote_outvotes_a_wrong_first_window(monkeypatch):
+    """The whole take votes: a confident wrong first 30 s can no longer
+    translate the rest of a long French take (2026-12-07 forensics — 160 s,
+    first window en at 0.98, decoded end to end as English)."""
+    fake = _FakeMlx(language="fr")
+    eng = _engine(
+        monkeypatch,
+        fake,
+        readings=[
+            {"en": 0.95, "fr": 0.05},  # the wrong first window
+            {"fr": 0.97, "en": 0.02},
+            {"fr": 0.96, "en": 0.03},
+        ],
+    )
+    eng._partial_lang.update("fr", 0.95)
+    out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
+    assert fake.calls[-1]["language"] == "fr"
+    assert out.language == "fr"
+    assert out.language_prob > 0.6
+
+
+def test_long_take_split_vote_defers_to_sticky(monkeypatch):
+    """No clear plurality → not a confident vote; the tracker still decides."""
+    fake = _FakeMlx(language="fr")
+    eng = _engine(
+        monkeypatch,
+        fake,
+        readings=[
+            {"en": 0.55, "fr": 0.4},
+            {"fr": 0.5, "en": 0.45},
+            {"en": 0.5, "fr": 0.45},
+        ],
+    )
+    eng._partial_lang.update("fr", 0.95)
+    out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
+    assert fake.calls[-1]["language"] == "fr"
+    assert out.language_prob is None
+
+
 def test_partial_still_feeds_the_sticky_tracker(monkeypatch):
     fake = _FakeMlx(text="en cours", language="fr")
     eng = _engine(monkeypatch, fake, readings=[{"fr": 0.9}])
@@ -215,11 +265,81 @@ def test_flipped_segment_is_re_encoded(monkeypatch):
     )
     # Readings: the take (en), segment 0 (en, correct), segment 1 (zh, flipped).
     eng = _engine(monkeypatch, fake, readings=[{"en": 0.9}, {"en": 0.9}, {"zh": 0.9}])
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
     out = eng.transcribe(np.zeros(32_000, dtype=np.int16))
     assert out.text == "hello world hello again"
     assert fake.calls[-1]["language"] == "en"
     # The words were rebuilt from the corrected segments too.
     assert [w.text for w in out.words] == []
+
+
+def test_selected_language_segment_is_re_encoded_in_its_own_language(monkeypatch):
+    """On a MIXED take, a French segment inside an English-conditioned take is a
+    code-switch (or the flip that translated it): re-encode it in FRENCH, not
+    the dominant — forcing the dominant reproduces the translation."""
+    fake = _FakeMlx(
+        text="hello world bonjour le monde",
+        language="en",
+        segments=[
+            {"text": "hello world", "start": 0.0, "end": 1.0, "words": []},
+            {"text": "bonjour le monde", "start": 1.0, "end": 2.0, "words": []},
+        ],
+        reencode="bonjour à tous",
+        reencode_language="fr",
+    )
+    # Three vote windows (en, fr, en → mixed, en wins), then the two segments.
+    eng = _engine(
+        monkeypatch,
+        fake,
+        readings=[
+            {"en": 0.95, "fr": 0.02},
+            {"fr": 0.95, "en": 0.02},
+            {"en": 0.95, "fr": 0.02},
+            {"en": 0.9, "fr": 0.02},
+            {"fr": 0.9, "en": 0.02},
+        ],
+    )
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
+    assert out.text == "hello world bonjour à tous"
+    assert fake.calls[-1]["language"] == "fr"
+
+
+def test_monolingual_take_leaves_within_selection_segment_alone(monkeypatch):
+    """A monolingual take must not be repaired on a flaky within-selection
+    reading: the same French segment is left as decoded."""
+    fake = _FakeMlx(
+        text="hello world bonjour le monde",
+        language="en",
+        segments=[
+            {"text": "hello world", "start": 0.0, "end": 1.0, "words": []},
+            {"text": "bonjour le monde", "start": 1.0, "end": 2.0, "words": []},
+        ],
+        reencode="should not be used",
+        reencode_language="fr",
+    )
+    # All three vote windows say en (not mixed), then seg0 en, seg1 a flaky fr.
+    eng = _engine(
+        monkeypatch,
+        fake,
+        readings=[
+            {"en": 0.95, "fr": 0.02},
+            {"en": 0.95, "fr": 0.02},
+            {"en": 0.95, "fr": 0.02},
+            {"en": 0.9, "fr": 0.02},
+            {"fr": 0.9, "en": 0.02},
+        ],
+    )
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
+    assert out.text == "hello world bonjour le monde"
+    assert all(call.get("language") != "fr" for call in fake.calls)
 
 
 def test_unselected_dominant_never_re_encodes(monkeypatch):
