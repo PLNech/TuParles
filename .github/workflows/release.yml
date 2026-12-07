@@ -28,18 +28,32 @@ jobs:
       - name: Extract the CHANGELOG section for the notes
         run: |
           python3 - <<'PY'
+          import os
           import pathlib
+          import re
 
           lines = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8").splitlines()
           start = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), None)
           section = ""
+          title = ""
           if start is not None:
               end = next(
                   (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
                   len(lines),
               )
               section = "\n".join(lines[start:end]).strip()
+              # `## 0.6.0 — 2026-12-07 · leanify and the encrypted corpus`
+              # → `0.6.0 — leanify and the encrypted corpus`. Without a title,
+              # the release name is the bare version, never an empty string.
+              header = lines[start][3:].strip()
+              match = re.match(r"(\S+)(?: — \d{4}-\d{2}-\d{2}(?: · (.*))?)?$", header)
+              if match:
+                  title = f"{match.group(1)} — {match.group(2)}" if match.group(2) else match.group(1)
           pathlib.Path("RELEASE_NOTES.md").write_text(section, encoding="utf-8")
+          if title:
+              with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+                  env.write(f"RELEASE_TITLE={title}\n")
+          print(f"title: {title or '(none — falls back to the tag)'}")
           print("CHANGELOG section found" if section else "no CHANGELOG section — falling back to auto-notes")
           PY
 
@@ -49,8 +63,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          title="${RELEASE_TITLE:-$GITHUB_REF_NAME}"
           if [ -s RELEASE_NOTES.md ]; then
-            gh release create "$GITHUB_REF_NAME" install.sh --notes-file RELEASE_NOTES.md
+            gh release create "$GITHUB_REF_NAME" install.sh --title "$title" --notes-file RELEASE_NOTES.md
           else
-            gh release create "$GITHUB_REF_NAME" install.sh --generate-notes
+            gh release create "$GITHUB_REF_NAME" install.sh --title "$title" --generate-notes
           fi
