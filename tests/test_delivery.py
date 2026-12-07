@@ -1,7 +1,7 @@
 import subprocess
 from typing import ClassVar
 
-from tuparles import delivery
+from tuparles import delivery, locale_env
 from tuparles.delivery import (
     MAX_CHUNK_CHARS,
     PASTE_THRESHOLD_CHARS,
@@ -968,3 +968,59 @@ class TestClipboardRestore:
 
         with pytest.raises(subprocess.CalledProcessError):
             delivery.deliver("dictée", "code")
+
+
+class TestClipboardEncoding:
+    """The accented-paste mojibake: explicit UTF-8 bytes AND a UTF-8 child
+    locale.
+
+    macOS GUI/launchd launches carry no LANG/LC_CTYPE, and `pbcopy` then
+    decodes stdin as Mac Roman (à → √†, même → m√™me). A terminal smoke test
+    never saw it because the shell supplied a UTF-8 locale. A real pbcopy
+    round-trip under a bare environment lives in tests/test_locale_env.py;
+    these pin what delivery hands the child."""
+
+    def _capture(self, monkeypatch, text, extra_env=None):
+        calls = []
+        monkeypatch.setitem(delivery._SESSION, "macos", True)
+        monkeypatch.setitem(delivery._SESSION, "wayland", False)
+        for var in ("LC_ALL", "LC_CTYPE", "LANG"):
+            monkeypatch.delenv(var, raising=False)
+        for key, value in (extra_env or {}).items():
+            monkeypatch.setenv(key, value)
+        monkeypatch.setattr(
+            delivery.subprocess,
+            "run",
+            lambda argv, *a, **kw: calls.append((argv, kw))
+            or subprocess.CompletedProcess(argv, 0),
+        )
+        delivery.to_clipboard(text)
+        return calls
+
+    def test_pbcopy_gets_utf8_bytes_and_a_utf8_env(self, monkeypatch):
+        text = "à même, plutôt"
+        argv, kw = self._capture(monkeypatch, text)[0]
+        assert argv == ["pbcopy"]
+        assert kw["input"] == text.encode("utf-8")  # locale-independent bytes
+        assert locale_env.is_utf8_locale(locale_env.effective_locale(kw["env"]))
+
+    def test_lc_all_c_is_replaced_for_the_child(self, monkeypatch):
+        # LC_ALL=C would override any LC_CTYPE we set, so the hammer itself
+        # must be replaced — the precedence bug the helper exists to avoid.
+        _, kw = self._capture(monkeypatch, "été", {"LC_ALL": "C"})[0]
+        assert locale_env.is_utf8_locale(kw["env"]["LC_ALL"])
+
+    def test_from_clipboard_decodes_utf8(self, monkeypatch):
+        # Only X11/Wayland restore the clipboard (macOS declines: no type
+        # probe), so pin Wayland and let the fake wl-paste answer UTF-8 bytes.
+        monkeypatch.setitem(delivery._SESSION, "wayland", True)
+        monkeypatch.setitem(delivery._SESSION, "macos", False)
+        monkeypatch.setattr(delivery, "_clipboard_targets", lambda: ["UTF8_STRING"])
+        monkeypatch.setattr(
+            delivery.subprocess,
+            "run",
+            lambda argv, *a, **kw: subprocess.CompletedProcess(
+                argv, 0, stdout="été — garçon".encode()
+            ),
+        )
+        assert delivery.from_clipboard() == "été — garçon"

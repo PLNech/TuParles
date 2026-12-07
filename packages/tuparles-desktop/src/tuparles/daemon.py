@@ -834,7 +834,16 @@ def run() -> None:
     import os
     from pathlib import Path
 
-    # First breath, before any import that could die: a headless launch
+    # First breath, twice over. The locale first: a GUI/launchd launch has no
+    # LANG/LC_CTYPE, and every text-converting child (pbcopy, osascript,
+    # notify-send) would then speak Mac Roman — the accented-paste mojibake.
+    # `cli.main()` already installs it; this covers a direct `daemon.run()`
+    # (tests, embedding) and keeps the guarantee with the daemon itself.
+    from tuparles import locale_env
+
+    locale_env.ensure_process_locale()
+
+    # Then the log, before any import that could die: a headless launch
     # (login item, Finder) must leave its prints — and its traceback — in
     # the boot log, or a silent death is undiagnosable (see bootlog.py).
     from tuparles import bootlog

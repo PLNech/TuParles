@@ -5,6 +5,14 @@ from pathlib import Path
 
 
 def main() -> None:
+    # First breath: a GUI/launchd launch carries no LANG/LC_CTYPE, and children
+    # that convert text (pbcopy above all) then fall back to Mac Roman. Install
+    # a UTF-8 locale in the process env before anything spawns — see
+    # locale_env.py for the mojibake this prevents.
+    from tuparles import locale_env
+
+    locale_env.ensure_process_locale()
+
     parser = argparse.ArgumentParser(
         prog="tuparles",
         description="Local push-to-talk dictation. No subcommand: start the daemon.",
@@ -269,7 +277,9 @@ def _corpus(args) -> None:
                 )
                 raw_folders = s.get("source_folders")
                 folders = (
-                    [str(f) for f in raw_folders] if isinstance(raw_folders, list) else []
+                    [str(f) for f in raw_folders]
+                    if isinstance(raw_folders, list)
+                    else []
                 )
                 if folders:
                     print("dossiers : " + ", ".join(folders))

@@ -38,7 +38,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 
-from tuparles import settings
+from tuparles import locale_env, settings
 from tuparles.config import IS_MACOS as _MACOS
 from tuparles.config import IS_WAYLAND as _WAYLAND
 
@@ -111,6 +111,9 @@ def capture_target() -> DeliveryTarget:
             ["xdotool", "getactivewindow"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=locale_env.utf8_env(),
             check=False,
             timeout=1,
         ).stdout.strip()
@@ -132,6 +135,9 @@ def current_window_id() -> str:
             ["xdotool", "getactivewindow"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=locale_env.utf8_env(),
             check=False,
             timeout=1,
         ).stdout.strip()
@@ -157,6 +163,9 @@ def _x11_wm_class(window_id: str) -> str:
             ["xprop", "-id", window_id, "WM_CLASS"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=locale_env.utf8_env(),
             check=False,
             timeout=1,
         ).stdout
@@ -178,6 +187,9 @@ def _macos_front_pid() -> str:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=locale_env.utf8_env(),
             check=False,
             timeout=1,
         ).stdout.strip()
@@ -201,6 +213,7 @@ def activate_pid(pid: str) -> bool:
             check=False,
             timeout=2,
             capture_output=True,
+            env=locale_env.utf8_env(),
         )
         return True
     except (subprocess.SubprocessError, OSError):
@@ -220,6 +233,7 @@ def activate_window(window_id: str) -> bool:
             ["xdotool", "windowactivate", "--sync", window_id],
             check=False,
             timeout=2,
+            env=locale_env.utf8_env(),
         )
         return True
     except (subprocess.SubprocessError, OSError):
@@ -248,6 +262,7 @@ def _notify(title: str, body: str) -> None:
             ["notify-send", "-a", "TuParles", title, body],
             check=False,
             timeout=5,
+            env=locale_env.utf8_env(),
         )
     except (subprocess.SubprocessError, OSError):
         pass
@@ -503,8 +518,11 @@ def _focus_wm_class(timeout: float = 2.0) -> str:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=timeout,
+            env=locale_env.utf8_env(),
         )
     except (subprocess.SubprocessError, OSError):
         return ""
@@ -551,7 +569,12 @@ def capture_focus_class() -> str:
 # which() check and here.
 def _x11_paste_key(combo: str) -> None:
     try:
-        subprocess.run(["xdotool", "key", combo], check=False, timeout=10)
+        subprocess.run(
+            ["xdotool", "key", combo],
+            check=False,
+            timeout=10,
+            env=locale_env.utf8_env(),
+        )
     except (subprocess.SubprocessError, OSError):
         pass
 
@@ -584,7 +607,12 @@ def _ydotool_key_argv(combo: str) -> list[str]:
 
 def _wayland_paste_key(combo: str) -> None:
     try:
-        subprocess.run(_ydotool_key_argv(combo), check=False, timeout=10)
+        subprocess.run(
+            _ydotool_key_argv(combo),
+            check=False,
+            timeout=10,
+            env=locale_env.utf8_env(),
+        )
     except (subprocess.SubprocessError, OSError):
         pass
 
@@ -722,6 +750,7 @@ def _macos_paste(seq: "int | None" = None, pid: str = "") -> None:
             check=True,
             timeout=10,
             capture_output=True,
+            env=locale_env.utf8_env(),
         )
     except (subprocess.SubprocessError, OSError) as exc:
         print(
@@ -780,7 +809,12 @@ def _type_into_focus(
         else:
             _wayland_paste(focus_class, before_paste, seq=seq)
         return
-    subprocess.run(["xdotool", "keyup", *_MODIFIERS], check=False, timeout=5)
+    subprocess.run(
+        ["xdotool", "keyup", *_MODIFIERS],
+        check=False,
+        timeout=5,
+        env=locale_env.utf8_env(),
+    )
     # Paste, don't type. `xdotool type` remaps the keymap per off-keymap char and
     # storms gnome-shell into re-grabbing all its bindings (see module docstring);
     # even short ASCII fires a couple of MappingNotify. The clipboard already
@@ -831,6 +865,7 @@ def _type_into_focus(
         ["xdotool", "type", "--delay", "10", "--", text],
         check=True,
         timeout=120,
+        env=locale_env.utf8_env(),
     )
 
 
@@ -895,7 +930,12 @@ def _macos_keystroke(combo: str) -> None:
     lines.extend(f"key up {name}" for name in reversed(modifiers))
     script = 'tell application "System Events"\n' + "\n".join(lines) + "\nend tell"
     try:
-        subprocess.run(["osascript", "-e", script], check=False, timeout=10)
+        subprocess.run(
+            ["osascript", "-e", script],
+            check=False,
+            timeout=10,
+            env=locale_env.utf8_env(),
+        )
     except (subprocess.SubprocessError, OSError) as exc:
         print(f"deliver: touche macOS échouée ({str(exc)[:80]})")
 
@@ -963,6 +1003,7 @@ def _spawn_detached(argv: list[str]) -> bool:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            env=locale_env.utf8_env(),
         )
     except OSError:
         return False
@@ -1025,9 +1066,24 @@ def _show_help() -> str:
 
 
 def to_clipboard(text: str) -> None:
+    """Put `text` on the clipboard as UTF-8 bytes.
+
+    The bytes are explicit (`encode("utf-8")`), and so is the child's locale
+    (`env=locale_env.utf8_env()`): a GUI/launchd launch has no LANG/LC_CTYPE,
+    and macOS `pbcopy` then decodes stdin as Mac Roman — every accented take
+    landed on the pasteboard as `√†`/`√™`/`√¥`. Both halves are load-bearing;
+    the env alone would leave a locale-dependent Python encode, and the
+    explicit bytes alone would leave pbcopy converting them.
+    """
     # macOS: pbcopy owns the general pasteboard. Cmd+V reads it.
     if _on_macos():
-        subprocess.run(["pbcopy"], input=text.encode(), check=True, timeout=10)
+        subprocess.run(
+            ["pbcopy"],
+            input=text.encode("utf-8"),
+            check=True,
+            timeout=10,
+            env=locale_env.utf8_env(),
+        )
         return
     # On Wayland only wl-copy reaches the clipboard ydotool pastes from; xsel
     # writes the XWayland clipboard, which GNOME doesn't sync back, so the
@@ -1037,7 +1093,13 @@ def to_clipboard(text: str) -> None:
         if shutil.which("wl-copy") is None:
             print("wl-copy absent — installe wl-clipboard, sinon le collage échoue")
             return
-        subprocess.run(["wl-copy"], input=text.encode(), check=True, timeout=10)
+        subprocess.run(
+            ["wl-copy"],
+            input=text.encode("utf-8"),
+            check=True,
+            timeout=10,
+            env=locale_env.utf8_env(),
+        )
         return
     # X11: xsel owns the clipboard. Absent → don't raise (deliver() would abort a
     # correctly-decoded take); warn and let _type_into_focus fall back to typing.
@@ -1048,9 +1110,10 @@ def to_clipboard(text: str) -> None:
         return
     subprocess.run(
         ["xsel", "--clipboard", "--input"],
-        input=text.encode(),
+        input=text.encode("utf-8"),
         check=True,
         timeout=10,
+        env=locale_env.utf8_env(),
     )
 
 
@@ -1110,14 +1173,20 @@ def _clipboard_targets() -> "list[str] | None":
     else:
         return None
     try:
-        out = subprocess.run(cmd, capture_output=True, check=False, timeout=5)
+        out = subprocess.run(
+            cmd,
+            capture_output=True,
+            check=False,
+            timeout=5,
+            env=locale_env.utf8_env(),
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
         return None
     return [
         ln.strip()
-        for ln in out.stdout.decode(errors="replace").splitlines()
+        for ln in out.stdout.decode("utf-8", errors="replace").splitlines()
         if ln.strip()
     ]
 
@@ -1135,9 +1204,15 @@ def from_clipboard() -> "str | None":
     else:
         read = ["xsel", "--clipboard", "--output"]
     try:
-        out = subprocess.run(read, capture_output=True, check=False, timeout=10)
+        out = subprocess.run(
+            read,
+            capture_output=True,
+            check=False,
+            timeout=10,
+            env=locale_env.utf8_env(),
+        )
     except (OSError, subprocess.SubprocessError):
         return None
     if out.returncode != 0:
         return None
-    return out.stdout.decode(errors="replace")
+    return out.stdout.decode("utf-8", errors="replace")
