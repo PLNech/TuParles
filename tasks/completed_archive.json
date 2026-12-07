@@ -879,5 +879,11 @@
     "subject": "v0.6.0 published with an empty release name (gh release create without --title); the workflow now derives the title from the CHANGELOG header — 76b1be7",
     "completedAt": "2026-12-07",
     "learnings": "`gh release create TAG` does not use the tag as the release name; it leaves the name empty, which reads as an unnamed release and needed a manual `gh release edit --title`. Notes and title should come from the same source: the header the notes are cut from. Fixed by hand on v0.6.0, fixed structurally for the next cut."
+  },
+  {
+    "id": "mlx-long-take-language-vote",
+    "subject": "A 160 s French take decoded end to end as English: MLX detection read only the first 30 s and the flip guard re-encoded toward the dominant — c19e2db",
+    "completedAt": "2026-12-07",
+    "learnings": "On mlx-whisper one conditioning token decides the whole buffer, and pad_or_trim only ever shows the detector the first 30 s — for a long take that is one window voting for all of it. The structural fix is a whole-take vote plus per-segment repair in the language each segment's audio is actually in; re-encoding toward the dominant is the bug, not the fix. The history row alone (lang_prob en 0.98) plus the stored live partial (correct French from late in the take) proved the translation without the audio."
   }
 ]
