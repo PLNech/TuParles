@@ -885,5 +885,11 @@
     "subject": "A 160 s French take decoded end to end as English: MLX detection read only the first 30 s and the flip guard re-encoded toward the dominant — c19e2db",
     "completedAt": "2026-12-07",
     "learnings": "On mlx-whisper one conditioning token decides the whole buffer, and pad_or_trim only ever shows the detector the first 30 s — for a long take that is one window voting for all of it. The structural fix is a whole-take vote plus per-segment repair in the language each segment's audio is actually in; re-encoding toward the dominant is the bug, not the fix. The history row alone (lang_prob en 0.98) plus the stored live partial (correct French from late in the take) proved the translation without the audio."
+  },
+  {
+    "id": "literal-slash-seed-rejected",
+    "subject": "The tempting literal-slash command seed (/pre-compact in initial_prompt) was measured against the spoken-word seed and lost on French-accented speech; the word forms stay and a test pins the decision",
+    "completedAt": "2026-12-08",
+    "learnings": "Whisper does not copy a prompt's glyph; priming '/pre-compact' made the French voice drop the slash ('Sash compact') and even folded prose 'qualité slash prix' into 'qualité-prix', while the spoken phrase 'slash precompact' kept the acoustic trigger the deterministic rewrite turns into '/pre-compact'. Adding a bare 'slash' next to the literals did not rescue it — the decoder comma-splits 'slash, compact', which the rewrite rightly refuses. The seed's job is the acoustic rescue; the glyph is the rewrite's job. Synthetic voices (n=4 × 2), so direction not point estimate; the original command WAVs no longer exist, which is why this is documented rather than re-benchmarked."
   }
 ]

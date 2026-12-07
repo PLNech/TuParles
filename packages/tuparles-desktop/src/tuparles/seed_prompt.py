@@ -48,8 +48,13 @@ _PROMPT_CHAR_BUDGET = 400
 # worst command mishear — "slash precompact" decoded as "c'est l'âge prix
 # compact" → "/pre-compact" — WITHOUT the URL hallucination a broader, URL-
 # example seed caused (it invented facebook.fr/google.com on take 23). So it is
-# deliberately command-WORDS-only, and rides the protected tail with the manual
-# glossary, never trimmed. Gated by the bias setting like every other seed.
+# deliberately command-WORDS-only: the spoken phrase is what keeps the decoder
+# hearing the trigger word, and the post-decode rewrite supplies the glyph.
+# The 2026-12-08 A/B (same doc) measured the tempting alternative — literal
+# "/pre-compact" entries — and it lost: on a French voice the decoder dropped
+# the slash ("Sash compact", "Slash-Prepact") and turned prose "qualité slash
+# prix" into "qualité-prix". Keep the words. Rides the protected tail with the
+# manual glossary, never trimmed. Gated by the bias setting like every seed.
 COMMAND_SEED: list[str] = [
     "slash",
     "slash help",

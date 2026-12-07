@@ -156,3 +156,39 @@ one boundary we protect — a "/" after a sentence break keeps its space.
 surviving the budget trim; `tests/test_punctuation.py` covers "tiret" → `-`.
 End-to-end through `pipeline.postprocess()` confirms the punctuation and casing
 stages don't break the match.
+
+## Update 2026-12-08: the literal-slash seed, tried and rejected
+
+The obvious next thought: if the target output is `/pre-compact`, why feed the
+decoder the *words* "slash precompact"? Put the glyph in the prompt verbatim.
+Measured on synthetic takes (the real command WAVs, rows 12/16/19/22/23, no
+longer exist on disk — only 26–32 survive), four command utterances plus two
+prose controls, two French voices (espeak-ng fr, macOS `say` Thomas; `say`
+Samantha for the English one):
+
+| regime | espeak fr "slash compact" | `say` fr "slash compact" | `say` fr prose "qualité slash prix" |
+|---|---|---|---|
+| words (ships) | `slash compact` → `/compact` | `slash compact,` → `/compact` | `qualité/prix` |
+| literal `/…` | `Sash compact` ✗ | `Slash contact` → `/contact` ✗ | **`qualité-prix`** ✗ |
+| literal `/…` ("slash pré compact") | `Slash-Prepact` → `/-Prepact` ✗ | `slash pré-compact` → `/pre-compact` ✓ | |
+| bare `slash` + literal | `slash, compact` → `/, compact` ✗ | `slash, compact` → `/, compact` ✗ | |
+
+The literal seed loses on exactly the hard case this section exists for:
+French-accented speech. The decoder does not copy the prompt's glyph; it
+mishears the acoustic word ("Sash", "Slash contact") and loses the trigger the
+post-decode rewrite needs. Worse, with no "slash" word in the prompt, prose
+"qualité slash prix" came back **"qualité-prix"** — the model folded the spoken
+separator into punctuation. Adding a bare "slash" alongside the literals does
+not rescue it: the decoder inserts a comma between the trigger and the command
+name (`slash, compact`), which the rewrite correctly refuses to canonicalise.
+
+Conclusion: the prompt's job is the *acoustic* rescue; the deterministic
+rewrite is the delivery mechanism for the glyph. That division of labour is
+what the 2026-06-28 replay established, and 2026-12-08 says do not move it into
+the prompt. `COMMAND_SEED` keeps the spoken word forms; the test
+`test_command_seed_keeps_the_spoken_word_form` pins it.
+
+Caveat: synthetic voices, n=4 commands × 2 voices; read the direction, not a
+point estimate. A real-voice replay would be better and is not reproducible —
+the takes were captured before dev capture became default and have been
+pruned.
