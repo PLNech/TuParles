@@ -5,10 +5,58 @@ Fake-free where possible — the report is read-only, so a real run is the
 honest test. macOS-only checks degrade to warnings off-Mac, so the smoke
 run passes on every platform the repo builds."""
 
+import subprocess
 from pathlib import Path
 
 from tuparles.bootlog import LOG_FILE
 from tuparles.doctor import boot_script_paths, run_doctor
+
+
+def test_login_item_check_never_prompts(monkeypatch) -> None:
+    """sfltool dumpbtm needs admin and raises a GUI authorisation dialog when
+    run unprivileged — a read-only diagnostic must never do that (it hung a
+    test suite behind a password prompt once). Only `sudo -n` is allowed:
+    it fails immediately instead of asking."""
+    from tuparles.doctor import _check_login_item
+
+    calls = []
+    monkeypatch.setattr(
+        "tuparles.doctor.subprocess.run",
+        lambda argv, *a, **kw: calls.append((argv, kw))
+        or subprocess.CompletedProcess(argv, 1, stdout=""),
+    )
+    rows: list[tuple[str, str, str]] = []
+    _check_login_item(rows)
+    argv, kw = calls[0]
+    assert argv[:2] == ["sudo", "-n"]
+    assert "sfltool" in argv
+    assert kw["stdin"] is subprocess.DEVNULL
+    assert rows[0][0] == "?"  # no ticket → warning, not a failed install
+
+
+def test_locale_row_flags_a_non_utf8_environment(monkeypatch) -> None:
+    # A bare/C locale is the mojibake setup: pbcopy decodes UTF-8 as Mac Roman.
+    from tuparles.doctor import _check_locale
+
+    for var in ("LC_ALL", "LC_CTYPE", "LANG"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("LC_ALL", "C")
+    rows: list[tuple[str, str, str]] = []
+    _check_locale(rows)
+    assert rows[0][0] == "✗"
+
+
+def test_locale_row_accepts_utf8(monkeypatch) -> None:
+    from tuparles.doctor import _check_locale
+
+    for var in ("LC_ALL", "LC_CTYPE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("LANG", "fr_FR.UTF-8")
+    rows: list[tuple[str, str, str]] = []
+    _check_locale(rows)
+    assert rows[0][0] == "✓"
+    assert rows[0][2] == "fr_FR.UTF-8"
+
 
 _SAMPLE_BOOT = """import os
 import sys
@@ -25,9 +73,7 @@ main()
 def test_boot_script_paths_extracts_insert_order() -> None:
     paths = boot_script_paths(_SAMPLE_BOOT)
     assert len(paths) == 4
-    assert paths[0] == Path(
-        "/Users/me/Work/Perso/TuParles/packages/tuparles-core/src"
-    )
+    assert paths[0] == Path("/Users/me/Work/Perso/TuParles/packages/tuparles-core/src")
     assert paths[-1].name == "lib-dynload"
 
 

@@ -50,6 +50,7 @@ def run_doctor() -> int:
         _check_login_item(rows)
         _check_crash_reports(rows)
         _check_boot_log(rows)
+    _check_locale(rows)
     _check_instance_lock(rows)
 
     for mark, subject, detail in rows:
@@ -111,23 +112,63 @@ def _check_grants(rows: list[tuple[str, str, str]]) -> None:
 
     status = permissions.macos_grant_status()
     if not status:
-        rows.append((_WARN, "grants", "no macOS bindings — gate blind, assuming granted"))
+        rows.append(
+            (_WARN, "grants", "no macOS bindings — gate blind, assuming granted")
+        )
         return
     for label, granted in status.items():
-        rows.append((_OK if granted else _BAD, "grants", f"{'granted' if granted else 'MISSING'} — {label}"))
+        rows.append(
+            (
+                _OK if granted else _BAD,
+                "grants",
+                f"{'granted' if granted else 'MISSING'} — {label}",
+            )
+        )
+
+
+_LOGIN_ITEM_HINT = (
+    "not probed — sfltool needs admin; cache a sudo ticket and rerun, or "
+    "check Réglages → Général → Ouverture"
+)
 
 
 def _check_login_item(rows: list[tuple[str, str, str]]) -> None:
     """Best-effort: BTM registration is what makes the app launch at login.
-    sfltool can be slow or gated; an unknown answer must not fail the run."""
+
+    `sfltool dumpbtm` needs admin on recent macOS and raises an authorisation
+    dialog when run unprivileged — a read-only diagnostic must not ask for a
+    password (worse: it hangs a test suite or a script behind a GUI prompt).
+    `sudo -n` never prompts: with a live sudo ticket it answers, otherwise it
+    fails immediately and the row points at System Settings, where the truth
+    is one click away."""
     try:
         out = subprocess.run(
-            ["sfltool", "dumpbtm"], capture_output=True, text=True, timeout=10
+            ["sudo", "-n", "sfltool", "dumpbtm"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            check=False,
+            timeout=10,
         )
-        hit = "TuParles" in out.stdout and "enabled" in out.stdout.split("TuParles", 1)[1][:400]
-        rows.append((_OK if hit else _BAD, "login item", "registered & enabled" if hit else "not found in BackgroundTaskManagement"))
     except (OSError, subprocess.TimeoutExpired):
-        rows.append((_WARN, "login item", "could not query (sfltool) — check Réglages → Général → Ouverture"))
+        rows.append((_WARN, "login item", _LOGIN_ITEM_HINT))
+        return
+    if out.returncode != 0:
+        rows.append((_WARN, "login item", _LOGIN_ITEM_HINT))
+        return
+    hit = (
+        "TuParles" in out.stdout
+        and "enabled" in out.stdout.split("TuParles", 1)[1][:400]
+    )
+    rows.append(
+        (
+            _OK if hit else _BAD,
+            "login item",
+            "registered & enabled" if hit else "not found in BackgroundTaskManagement",
+        )
+    )
 
 
 def _check_crash_reports(rows: list[tuple[str, str, str]]) -> None:
@@ -157,10 +198,39 @@ def _check_boot_log(rows: list[tuple[str, str, str]]) -> None:
     if not bootlog.LOG_FILE.exists():
         rows.append((_OK, "boot log", "none yet — every launch so far had a terminal"))
         return
-    tail = bootlog.LOG_FILE.read_text(errors="replace").strip().splitlines()
+    tail = (
+        bootlog.LOG_FILE.read_text(encoding="utf-8", errors="replace")
+        .strip()
+        .splitlines()
+    )
     rows.append((_OK, "boot log", f"{bootlog.LOG_FILE} ({len(tail)} lines)"))
     boots = sum(1 for line in tail if line.startswith("===== boot"))
     rows.append((_OK, "headless boots on record", str(boots)))
+
+
+def _check_locale(rows: list[tuple[str, str, str]]) -> None:
+    """The locale the text-carrying children inherit.
+
+    A GUI/launchd launch carries no LANG/LC_CTYPE, and macOS's C locale makes
+    `pbcopy` decode UTF-8 as Mac Roman: every accented take pasted as
+    `√†`/`√™`/`√¥`. The daemon forces UTF-8 at boot (locale_env), so this row
+    reports the effective value — a bare C/POSIX here means the startup hook
+    did not run, which is worth seeing before a demo rather than after a
+    garbled paste. Read-only: it reports, it does not fix."""
+    from tuparles import locale_env
+
+    value = locale_env.effective_locale()
+    if locale_env.is_utf8_locale(value):
+        rows.append((_OK, "locale", value))
+        return
+    rows.append(
+        (
+            _BAD,
+            "locale",
+            f"{value or '(unset)'} — text children may mangle accents "
+            f"(macOS pbcopy → Mac Roman); the daemon forces UTF-8 at boot",
+        )
+    )
 
 
 def _check_instance_lock(rows: list[tuple[str, str, str]]) -> None:
@@ -183,10 +253,17 @@ def _check_instance_lock(rows: list[tuple[str, str, str]]) -> None:
     except OSError:
         try:
             out = subprocess.run(
-                ["lsof", "-Fp", str(lock_path)], capture_output=True, text=True, timeout=5
+                ["lsof", "-Fp", str(lock_path)],
+                capture_output=True,
+                text=True,
+                timeout=5,
             )
-            pids = [line[1:] for line in out.stdout.splitlines() if line.startswith("p")]
-            detail = f"held by pid {', '.join(pids)}" if pids else "held (holder unknown)"
+            pids = [
+                line[1:] for line in out.stdout.splitlines() if line.startswith("p")
+            ]
+            detail = (
+                f"held by pid {', '.join(pids)}" if pids else "held (holder unknown)"
+            )
         except (OSError, subprocess.TimeoutExpired):
             detail = "held (holder unknown)"
         rows.append((_OK, "daemon", f"running — lock held ({detail})"))
