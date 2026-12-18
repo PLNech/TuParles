@@ -300,8 +300,13 @@ def _check_version(rows: list[tuple[str, str, str]]) -> None:
 
 def _check_instance_lock(rows: list[tuple[str, str, str]]) -> None:
     """flock held = a daemon is running; report the holder, never block."""
-    import fcntl
     import os
+
+    try:
+        import fcntl
+    except ImportError:  # Windows has no flock; the daemon doesn't run there
+        rows.append((_WARN, "daemon", "instance lock not checkable on this platform"))
+        return
 
     lock_path = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "tuparles.lock"
     try:
