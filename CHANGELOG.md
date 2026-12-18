@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Dead-mic detection.** A mic that delivers digital silence used to look exactly
+  like a user who mumbled: the take decoded to '' and the bubble said « Je n'ai
+  pas bien saisi », while the tray stayed blue and animated. Now an empty take
+  whose audio is digital zero (peak ≤ 2 LSB) says « Micro muet : aucun signal »,
+  a near-silent one says « Micro presque muet — monte le gain », and the journal
+  lists the likely causes with the exact fix command (`pactl set-card-profile …`,
+  unmute, volume at 0 %, unplugged port). The field case: a soundwire card stuck
+  on the `pro-audio` profile, whose raw inputs read all zeros. We name the fix,
+  never run it. Setting `mic_watch` (Réglages, on by default).
+- **`tuparles doctor` checks the mic** (Linux, via pactl, read-only) and
+  `tuparles doctor --listen` opens it for 1.5 s and reports the real signal.
+- **GPU idle unload** (`gpu_idle_unload_s`, default 60, 0 = keep resident). After a
+  minute with no GPU decode the CUDA engine is dropped; arming the next take
+  reloads it in the background while you speak, and the final decode waits for
+  it rather than falling to CPU. Meant for hybrid laptops on prime *on-demand*.
+  Caveat: whether the dGPU then reaches D3 depends on the CUDA primary context
+  actually being released — check `nvidia-smi` / `runtime_status` after a minute.
+
+### Changed
+- **The whisper.cpp CPU rung now defaults to `small` (was `base`).** Measured on a
+  20 s FR/EN code-switch clip, 20-thread CPU: `base` 0.09× real time but mangles
+  technical words (« au nâgle », « capillet », « poule requeste »); `small-q5_1`
+  0.27× and gets « KPIs », « bypass la CI », « pull request »;
+  `large-v3-turbo-q5_0` is best but 1.39× (slower than real time). It needs the
+  optional group: `poetry install --with whispercpp`, else the rung is qwen.
+
 ## 0.6.0 — 2026-12-07 · leanify and the encrypted corpus
 
 ### Added
