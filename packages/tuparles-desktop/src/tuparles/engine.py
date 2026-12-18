@@ -1126,6 +1126,21 @@ def _cpu_fallback_factory():
         return QwenCpuEngine()
 
 
+def _default_gpu_factory():
+    """The CUDA engine, in a child process when idle unload is on (the only way
+    the dGPU can power down between takes — see gpu_worker.py), in-process when
+    it is off (`gpu_idle_unload_s` = 0: resident, no pipe, no spawn)."""
+    try:
+        idle = float(settings.get("gpu_idle_unload_s") or 0)
+    except (TypeError, ValueError):
+        idle = 0.0
+    if idle > 0:
+        from tuparles.gpu_proc import GpuProcessEngine
+
+        return GpuProcessEngine()
+    return GpuEngine()
+
+
 class ResilientEngine:
     """GPU engine with mid-session recovery.
 
@@ -1146,7 +1161,7 @@ class ResilientEngine:
     """
 
     def __init__(
-        self, gpu_factory=GpuEngine, cpu_factory=_cpu_fallback_factory
+        self, gpu_factory=_default_gpu_factory, cpu_factory=_cpu_fallback_factory
     ) -> None:
         self._gpu_factory = gpu_factory
         self._cpu_factory = cpu_factory
@@ -1430,7 +1445,11 @@ class ResilientEngine:
         of a cycle, and "later" is not good enough when the point is to hand
         the card to another process now.
         """
-        self._gpu = None
+        gpu, self._gpu = self._gpu, None
+        close = getattr(gpu, "close", None)
+        if callable(close):  # a child-process engine: exit == the card sleeps
+            close()
+        del gpu
         gc.collect()
 
     def _rebuild_gpu(self) -> bool:
