@@ -100,7 +100,7 @@ def test_whispercpp_remote_names_are_bare_names():
 
 
 def test_whispercpp_default_setting_is_a_ladder_name():
-    # The shipped `whispercpp_model` default ("base") must name a rung the
+    # The shipped `whispercpp_model` default ("small") must name a rung the
     # page offers, so the dialog can reflect it honestly.
     assert settings.get("whispercpp_model") in {
         m.remote_name for m in by_backend("whispercpp")

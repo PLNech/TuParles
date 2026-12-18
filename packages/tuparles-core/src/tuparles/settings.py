@@ -141,7 +141,7 @@ _DEFAULTS: dict[str, object] = {
     # on a capable CPU host (the Pi 5 / domovoy rung). A name fetches a ggml
     # weight; an absolute path to a .bin also works. Only consulted when the
     # whisper.cpp rung is the live CPU engine; faster-whisper on GPU is untouched.
-    "whispercpp_model": "base",
+    "whispercpp_model": "small",
     # Which MLX weight the Apple Silicon GPU rung loads (darwin arm64). Same
     # family as the CUDA rung — large-v3-turbo — so a code-switched take hears
     # the same model on both boxes. A HF repo id, or an absolute path to a
