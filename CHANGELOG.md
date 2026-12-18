@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — the GPU really lets go
+## 0.7.1 — 2026-12-18 · the GPU really lets go
 
 ### Changed
 - **GPU idle unload now ends a child process instead of dropping the model.**
