@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — the GPU really lets go
+
+### Changed
+- **GPU idle unload now ends a child process instead of dropping the model.**
+  Measured on the RTX 4080: dropping the model in-process freed the VRAM
+  (2.3 GB → 215 MiB) but left the CUDA context and 21 `/dev/nvidia*` fds, so
+  the dGPU could never power down (ctranslate2 links its CUDA runtime
+  statically, so there is no `cudaDeviceReset` to call). With
+  `gpu_idle_unload_s` > 0 (default 60) the CUDA engine now lives in
+  `gpu_worker` and the daemon holds only a pipe: after the idle delay the child
+  exits and the daemon holds **0** nvidia fds, 0 compute apps, 14 MiB VRAM.
+  The next take respawns it while you speak (reload ≈ 1.8 s, final decode
+  ≈ 0.9 s). `gpu_idle_unload_s = 0` keeps the old resident in-process engine.
+  The same release now also frees the card for « Préférer le CPU » and
+  battery mode — the old "leftover ~190 MB context" caveat is gone.
+  Caveat, verified on the dev laptop: the card only reaches D3 if nothing else
+  holds it. Under Wayland `gnome-shell` kept `/dev/nvidia*` open and the PCI
+  usage count at 1, so the card stayed `active` even with TuParles fully
+  released. `lsof /dev/nvidia0` tells you who.
+
+### Fixed
+- `test_prune_evicts_oldest_past_budget` was a coin-flip: five takes written
+  inside one filesystem tick tie on mtime, so "oldest" was arbitrary.
+
 ## 0.7.0 — 2026-12-18 · the mic tells you, the GPU naps
 
 ### Added
