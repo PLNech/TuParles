@@ -213,6 +213,7 @@ def test_monitor_repress_within_debounce_is_dropped(monkeypatch, capsys):
 def test_factory_mac_backend_setting(monkeypatch):
     """It's a setting: hotkey_mac_backend pins the backend; auto picks the
     monitor listener, 'pynput' keeps the legacy tap."""
+    pytest.importorskip("pynput")  # the legacy tap imports it; CI's lean env has none
     from tuparles import settings as settings_mod
 
     monkeypatch.setattr(hotkey, "IS_MACOS", True)
