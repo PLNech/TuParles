@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-18 · the mic tells you, the GPU naps
 
 ### Added
 - **Dead-mic detection.** A mic that delivers digital silence used to look exactly
