@@ -25,6 +25,7 @@ from tuparles import (
     cue,
     history,
     mapping_canary,
+    micwatch,
     permissions,
     privacy_policy,
     quickchat,
@@ -719,7 +720,10 @@ class Controller(QObject):
                 # in dev mode, stash the audio under misses/ for replay (#10).
                 audio_s = audio.size / SAMPLE_RATE
                 miss_path = takes.save_miss(audio)
-                telemetry.event("take.miss", seq=take.seq, mode=take.mode)
+                signal = micwatch.assess(audio)
+                telemetry.event(
+                    "take.miss", seq=take.seq, mode=take.mode, mic=signal.verdict
+                )
                 print(
                     f"take #{take.seq} miss: {audio_s:.1f}s audio, empty final, "
                     f"mode={take.mode} | raw={result.text!r}, "
@@ -727,9 +731,28 @@ class Controller(QObject):
                     + (f" | saved {miss_path}" if miss_path else "")
                 )
                 if not self._recover_with_partial("Rien entendu", take.partial):
-                    # Softer copy (#27): a lost final isn't the user's fault — don't
-                    # blame their voice ("Rien entendu"), own the miss instead.
-                    self._bridge.error.emit("Je n'ai pas bien saisi")
+                    # A dead or near-silent signal is the MIC's miss, not the
+                    # decoder's — say so, and log the fixes (never run them).
+                    mic_msg = (
+                        micwatch.bubble_message(signal)
+                        if settings.get("mic_watch")
+                        else None
+                    )
+                    if mic_msg:
+                        print(
+                            f"mic: {signal.verdict} (peak {signal.peak}, "
+                            f"rms {signal.rms:.1f})"
+                        )
+                        for hint in micwatch.diagnose():
+                            print(
+                                f"mic hint: {hint.text}"
+                                + (f"  fix: {hint.fix}" if hint.fix else "")
+                            )
+                        self._bridge.error.emit(mic_msg)
+                    else:
+                        # Softer copy (#27): a lost final isn't the user's fault —
+                        # don't blame their voice ("Rien entendu"), own the miss.
+                        self._bridge.error.emit("Je n'ai pas bien saisi")
         except Exception as exc:  # surface in the bubble, never crash
             if not self._recover_with_partial("Décodage raté", take.partial):
                 self._bridge.error.emit(str(exc)[:120])
