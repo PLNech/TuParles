@@ -322,7 +322,9 @@ def run_engine(engine_id: str) -> dict:
         )
 
     peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    peak_rss_mb = peak_rss / (1024 * 1024) if sys.platform == "darwin" else peak_rss / 1024
+    peak_rss_mb = (
+        peak_rss / (1024 * 1024) if sys.platform == "darwin" else peak_rss / 1024
+    )
     memory = {"peak_rss_mb": round(peak_rss_mb, 1)}
     try:
         import mlx.core as mx

@@ -115,8 +115,7 @@ def judge_case(case: dict, hypothesis: str) -> JudgeResult:
     model = os.environ.get("TUPARLES_JUDGE_MODEL", "")
     if not base_url or not model:
         raise JudgeError(
-            "judge not configured: set TUPARLES_JUDGE_BASE_URL "
-            "and TUPARLES_JUDGE_MODEL"
+            "judge not configured: set TUPARLES_JUDGE_BASE_URL and TUPARLES_JUDGE_MODEL"
         )
 
     body = json.dumps(
@@ -188,15 +187,15 @@ def _parse_verdict(content: str) -> tuple[str, list[str]]:
     try:
         data = json.loads(match.group(0))
     except json.JSONDecodeError as error:
-        raise JudgeError(f"judge answer is not valid JSON: {content[:200]!r}") from error
+        raise JudgeError(
+            f"judge answer is not valid JSON: {content[:200]!r}"
+        ) from error
     if not isinstance(data, dict):
         raise JudgeError(f"judge answer is not a JSON object: {content[:200]!r}")
 
     verdict = str(data.get("verdict", "")).strip().casefold()
     if verdict not in _VERDICTS:
-        raise JudgeError(
-            f"judge verdict {verdict!r} is none of {', '.join(_VERDICTS)}"
-        )
+        raise JudgeError(f"judge verdict {verdict!r} is none of {', '.join(_VERDICTS)}")
 
     raw_errors = data.get("errors")
     if raw_errors is None or raw_errors == []:

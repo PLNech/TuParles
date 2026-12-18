@@ -32,9 +32,10 @@ def redirect_if_headless() -> Path | None:
     that could fail, which is exactly the death we want to catch."""
     if sys.platform != "darwin":
         return None
-    if getattr(sys.stdout, "isatty", lambda: False)() or getattr(
-        sys.stderr, "isatty", lambda: False
-    )():
+    if (
+        getattr(sys.stdout, "isatty", lambda: False)()
+        or getattr(sys.stderr, "isatty", lambda: False)()
+    ):
         return None
     _LOG_DIR.mkdir(parents=True, exist_ok=True)
     try:
