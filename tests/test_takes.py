@@ -1,3 +1,4 @@
+import os
 import wave
 
 import numpy as np
@@ -104,6 +105,10 @@ class TestSaveTake:
         monkeypatch.setattr(takes, "_BYTES_BUDGET", 40 * 1024)
         for i in range(5):
             takes.save_take(i, _audio(seconds=1.0))
+            # Distinct, ordered mtimes: five writes inside one filesystem tick
+            # tie, and the prune's "oldest" is then arbitrary (a CI flake).
+            for f in takes.takes_dir().glob(f"{i}.wav"):
+                os.utime(f, (1_000_000 + i, 1_000_000 + i))
         survivors = sorted(p.stem for p in takes.takes_dir().glob("*.wav"))
         # the newest survives; the oldest were evicted to stay under budget
         assert "4" in survivors
