@@ -207,6 +207,11 @@ _DEFAULTS: dict[str, object] = {
     # "Je n'ai pas bien saisi", which reads as the user's fault. It's a setting:
     # on by default; the signal check is a numpy peak on audio we already hold.
     "mic_watch": True,
+    # GPU idle unload: after this many seconds with no GPU decode, drop the CUDA
+    # engine (frees VRAM + the context, so a hybrid laptop's dGPU can power down
+    # under prime on-demand); the next take rebuilds it in the background while
+    # you speak (warm()). 0 = keep it resident. It's a setting: 60 s by default.
+    "gpu_idle_unload_s": 60,
     # Trim leading/trailing silence off a take before decode (#131). The win is
     # the CPU rungs: qwen/whisper.cpp decode every silent second (a field case —
     # a 51.2 s take → 20.8 s qwen decode, roughly half of it a forgotten-mic

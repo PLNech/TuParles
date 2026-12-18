@@ -254,6 +254,9 @@ class Controller(QObject):
         try:
             self._target = capture_target()
             self._recorder.start()
+            warm = getattr(self._engine, "warm", None)
+            if callable(warm):
+                warm()  # idle-unloaded GPU reloads while the user speaks
             cue.play_start()  # opt-in soft tick: capture is live, speak now
             telemetry.event("entry.dictation", source=self._entry_source)
             print(
