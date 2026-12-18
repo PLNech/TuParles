@@ -540,13 +540,15 @@ class MlxEngine:
             windows += 1
         if not votes or windows == 0:
             return None, None, False
-        lang = max(votes, key=votes.get)
+        lang = max(votes, key=votes.__getitem__)
         # Mean per-window confidence for the winner: same scale as one window's
         # raw prob, so the shared PARTIAL_LANG_CONFIDENCE floor keeps meaning.
         return lang, votes[lang] / windows, len(confident) > 1
 
     def _detect_probs(self, pcm: np.ndarray) -> list[tuple[str, float]] | None:
         """The probability table for ONE 30 s window, or None on failure."""
+        if self._mlxt is None:
+            return None
         try:
             model = self._mlxt.ModelHolder.model
             mel = self._mlx.audio.log_mel_spectrogram(
