@@ -467,6 +467,11 @@ def test_ticks_do_not_read_settings(make_tray, monkeypatch):
 
 def test_permissions_menu_lists_all_grants(make_tray, monkeypatch):
     """The three grants appear, marked by their state, whatever it is."""
+    # Grants only exist on macOS; stub them so this runs on every platform.
+    monkeypatch.setattr(
+        "tuparles.permissions.macos_grant_status",
+        lambda: {"Moniteur d'entrée": True, "Micro": False, "Accessibilité": True},
+    )
     tray, _ = make_tray()
     from PySide6.QtWidgets import QMenu
 

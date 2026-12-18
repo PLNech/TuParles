@@ -135,7 +135,10 @@ def test_partial_skips_word_timestamps(monkeypatch):
     eng = _engine(monkeypatch, fake)
     assert eng.transcribe_partial(np.zeros(16_000, dtype=np.int16)) == "en cours"
     assert fake.calls[-1]["word_timestamps"] is False
-    assert fake.calls[-1]["initial_prompt"] is None
+    # Partials carry no previous-take context; only the standing lexicon
+    # glossary (default-on since the lexicon sprint) may ride along.
+    prompt = fake.calls[-1]["initial_prompt"]
+    assert prompt is None or prompt.startswith("Glossaire")
 
 
 def test_empty_audio_skips_the_model(monkeypatch):
