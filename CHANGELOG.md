@@ -22,6 +22,59 @@
   read-only history database can drop a usage event without interrupting
   dictation. See the [measurements](docs/research/2026-12-18-dictation-latency.md).
 
+## 0.7.1 — 2026-12-18 · the GPU really lets go
+
+### Changed
+- **GPU idle unload now ends a child process instead of dropping the model.**
+  Measured on the RTX 4080: dropping the model in-process freed the VRAM
+  (2.3 GB → 215 MiB) but left the CUDA context and 21 `/dev/nvidia*` fds, so
+  the dGPU could never power down (ctranslate2 links its CUDA runtime
+  statically, so there is no `cudaDeviceReset` to call). With
+  `gpu_idle_unload_s` > 0 (default 60) the CUDA engine now lives in
+  `gpu_worker` and the daemon holds only a pipe: after the idle delay the child
+  exits and the daemon holds **0** nvidia fds, 0 compute apps, 14 MiB VRAM.
+  The next take respawns it while you speak (reload ≈ 1.8 s, final decode
+  ≈ 0.9 s). `gpu_idle_unload_s = 0` keeps the old resident in-process engine.
+  The same release now also frees the card for « Préférer le CPU » and
+  battery mode — the old "leftover ~190 MB context" caveat is gone.
+  Caveat, verified on the dev laptop: the card only reaches D3 if nothing else
+  holds it. Under Wayland `gnome-shell` kept `/dev/nvidia*` open and the PCI
+  usage count at 1, so the card stayed `active` even with TuParles fully
+  released. `lsof /dev/nvidia0` tells you who.
+
+### Fixed
+- `test_prune_evicts_oldest_past_budget` was a coin-flip: five takes written
+  inside one filesystem tick tie on mtime, so "oldest" was arbitrary.
+
+## 0.7.0 — 2026-12-18 · the mic tells you, the GPU naps
+
+### Added
+- **Dead-mic detection.** A mic that delivers digital silence used to look exactly
+  like a user who mumbled: the take decoded to '' and the bubble said « Je n'ai
+  pas bien saisi », while the tray stayed blue and animated. Now an empty take
+  whose audio is digital zero (peak ≤ 2 LSB) says « Micro muet : aucun signal »,
+  a near-silent one says « Micro presque muet — monte le gain », and the journal
+  lists the likely causes with the exact fix command (`pactl set-card-profile …`,
+  unmute, volume at 0 %, unplugged port). The field case: a soundwire card stuck
+  on the `pro-audio` profile, whose raw inputs read all zeros. We name the fix,
+  never run it. Setting `mic_watch` (Réglages, on by default).
+- **`tuparles doctor` checks the mic** (Linux, via pactl, read-only) and
+  `tuparles doctor --listen` opens it for 1.5 s and reports the real signal.
+- **GPU idle unload** (`gpu_idle_unload_s`, default 60, 0 = keep resident). After a
+  minute with no GPU decode the CUDA engine is dropped; arming the next take
+  reloads it in the background while you speak, and the final decode waits for
+  it rather than falling to CPU. Meant for hybrid laptops on prime *on-demand*.
+  Caveat: whether the dGPU then reaches D3 depends on the CUDA primary context
+  actually being released — check `nvidia-smi` / `runtime_status` after a minute.
+
+### Changed
+- **The whisper.cpp CPU rung now defaults to `small` (was `base`).** Measured on a
+  20 s FR/EN code-switch clip, 20-thread CPU: `base` 0.09× real time but mangles
+  technical words (« au nâgle », « capillet », « poule requeste »); `small-q5_1`
+  0.27× and gets « KPIs », « bypass la CI », « pull request »;
+  `large-v3-turbo-q5_0` is best but 1.39× (slower than real time). It needs the
+  optional group: `poetry install --with whispercpp`, else the rung is qwen.
+
 ## 0.6.0 — 2026-12-07 · leanify and the encrypted corpus
 
 ### Added

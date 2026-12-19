@@ -772,6 +772,16 @@ class SettingsDialog(QDialog):
         self._backend_toast.setChecked(bool(settings.get("backend_toast")))
         layout.addWidget(self._backend_toast)
 
+        self._mic_watch = QCheckBox("Signaler un micro muet")
+        self._mic_watch.setToolTip(
+            "Quand une prise revient vide et que le son est du silence pur, "
+            "la bulle dit « Micro muet » (au lieu de « Je n'ai pas bien saisi ») "
+            "et le journal liste les remèdes : mute, volume, profil de la carte "
+            "son. `tuparles doctor --listen` fait le même test à la demande."
+        )
+        self._mic_watch.setChecked(bool(settings.get("mic_watch")))
+        layout.addWidget(self._mic_watch)
+
         layout.addWidget(_section("Audio avant décodage"))
         self._trim_silence = QCheckBox("Couper les silences en début/fin de prise")
         self._trim_silence.setToolTip(
@@ -941,6 +951,7 @@ class SettingsDialog(QDialog):
         if self._incremental_mlx is not None:
             settings.put("incremental_mlx", self._incremental_mlx.isChecked())
         settings.put("backend_toast", self._backend_toast.isChecked())
+        settings.put("mic_watch", self._mic_watch.isChecked())
         settings.put("trim_silence", self._trim_silence.isChecked())
         settings.put("quiet_rescue", self._quiet_rescue.isChecked())
         settings.put("speech_leveler", self._speech_leveler.isChecked())

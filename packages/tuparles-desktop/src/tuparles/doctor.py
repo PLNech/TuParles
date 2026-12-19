@@ -39,7 +39,42 @@ def boot_script_paths(boot_py: str | Path) -> list[Path]:
     return [Path(p) for p in _BOOT_PATH_RE.findall(text)]
 
 
-def run_doctor() -> int:
+def _check_mic(rows: list[tuple[str, str, str]], listen: bool = False) -> None:
+    """Is the default mic plausibly alive? Server state (mute, volume, card
+    profile — pactl, read-only) always; a live 1.5 s level probe only on
+    `--listen`, because it opens the mic."""
+    from tuparles import micwatch, pulse
+
+    if pulse.available():
+        hints = micwatch.diagnose()
+        for hint in hints:
+            rows.append(
+                (_BAD, "mic", hint.text + (f"  → {hint.fix}" if hint.fix else ""))
+            )
+        if not hints:
+            rows.append(
+                (_OK, "mic", "source par défaut saine (pas de mute, profil ok)")
+            )
+    if not listen:
+        return
+    print("Écoute 1,5 s du micro — parle un peu…")
+    try:
+        sig = micwatch.probe()
+    except Exception as exc:  # no device, no PortAudio: a finding, not a crash
+        rows.append((_WARN, "mic (écoute)", f"ouverture impossible : {exc}"[:160]))
+        return
+    detail = f"pic {sig.peak}, rms {sig.rms:.0f}"
+    mark = {"ok": _OK, "faint": _WARN}.get(sig.verdict, _BAD)
+    label = {
+        "ok": "signal présent",
+        "faint": "signal très faible — monte le gain",
+        "dead": "silence numérique : le chemin audio ne livre rien",
+        "empty": "aucun échantillon reçu",
+    }[sig.verdict]
+    rows.append((mark, "mic (écoute)", f"{label} ({detail})"))
+
+
+def run_doctor(listen: bool = False) -> int:
     """Print the integrity report. Exit 0 = nothing structurally broken;
     1 = at least one ✗ (fix before trusting this install)."""
     rows: list[tuple[str, str, str]] = []  # (mark, subject, detail)
@@ -53,6 +88,7 @@ def run_doctor() -> int:
     _check_locale(rows)
     _check_version(rows)
     _check_instance_lock(rows)
+    _check_mic(rows, listen=listen)
 
     for mark, subject, detail in rows:
         print(f" {mark}  {subject}{': ' + detail if detail else ''}")
@@ -264,8 +300,13 @@ def _check_version(rows: list[tuple[str, str, str]]) -> None:
 
 def _check_instance_lock(rows: list[tuple[str, str, str]]) -> None:
     """flock held = a daemon is running; report the holder, never block."""
-    import fcntl
     import os
+
+    try:
+        import fcntl
+    except ImportError:  # Windows has no flock; the daemon doesn't run there
+        rows.append((_WARN, "daemon", "instance lock not checkable on this platform"))
+        return
 
     lock_path = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "tuparles.lock"
     try:

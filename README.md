@@ -275,8 +275,20 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   reading is trusted at once, so the first take after a long idle on mains is
   back on the GPU. `tuparles transcribe --device auto`
   follows it too.
-  Caveat: after a mid-session switch the leftover ~190 MB CUDA context may keep
-  the card from fully sleeping; a daemon started on battery never touches CUDA.
+  With GPU idle unload on (the default), the switch also ends the GPU child
+  process, so no CUDA context lingers; a daemon started on battery never
+  touches CUDA.
+- **GPU idle unload** (`gpu_idle_unload_s`, 60 s by default, 0 = keep resident):
+  the CUDA engine runs in a small child process (`gpu_worker`); after a minute
+  without a GPU decode the child exits, which is the one release the driver
+  cannot refuse — VRAM, CUDA context and every `/dev/nvidia*` fd go with it
+  (an in-process unload frees only the VRAM and leaves the card awake). The
+  next take respawns it in the background while you speak (≈ 2 s; the final
+  decode waits for it, never silently drops to CPU). Pair it with
+  `sudo prime-select on-demand` on a hybrid laptop so the dGPU can sleep
+  between dictations. If the card still reads `active` in
+  `/sys/bus/pci/devices/<gpu>/power/runtime_status`, something else holds it:
+  `lsof /dev/nvidia0` names it (a Wayland compositor, a browser).
 - **Self-healing GPU**: if the CUDA context dies mid-session — a laptop
   suspend/resume is the classic culprit, leaving `nvidia-smi` happy but
   CUDA unusable — the engine rebuilds the context on the next take, and
@@ -452,7 +464,8 @@ Plain systemd works just as well: `systemctl --user enable --now tuparles`,
 TuParles probes what your box can do at boot and logs a one-line capability
 report (`tuparles diag` prints it any time). **`tuparles doctor`** verifies the
 install itself — bundle, boot-script paths, TCC grants, login item, recent
-crash reports — the "the app doesn't start and nothing explains why" checklist
+crash reports, and on Linux the mic (muted, volume 0, card on the `pro-audio`
+profile; add `--listen` to check a real signal arrives) — the "the app doesn't start and nothing explains why" checklist
 in one command. A macOS launch without a terminal (login item, Finder) writes
 its boot story and any death to `~/Library/Logs/TuParles/daemon.log`; start
 there when the tray icon is missing. For the full picture — a per-setup

@@ -891,5 +891,17 @@
     "subject": "The tempting literal-slash command seed (/pre-compact in initial_prompt) was measured against the spoken-word seed and lost on French-accented speech; the word forms stay and a test pins the decision",
     "completedAt": "2026-12-08",
     "learnings": "Whisper does not copy a prompt's glyph; priming '/pre-compact' made the French voice drop the slash ('Sash compact') and even folded prose 'qualité slash prix' into 'qualité-prix', while the spoken phrase 'slash precompact' kept the acoustic trigger the deterministic rewrite turns into '/pre-compact'. Adding a bare 'slash' next to the literals did not rescue it — the decoder comma-splits 'slash, compact', which the rewrite rightly refuses. The seed's job is the acoustic rescue; the glyph is the rewrite's job. Synthetic voices (n=4 × 2), so direction not point estimate; the original command WAVs no longer exist, which is why this is documented rather than re-benchmarked."
+  },
+  {
+    "id": "secrets-1password",
+    "subject": "All local secrets migrated to 1Password Personal, ~/.secrets shredded",
+    "completedAt": "2026-10-28",
+    "learnings": "Migration is only as good as its VALIDATION: 47/47 sha256 roundtrips through the exact op:// URIs consumers will use, before shredding anything. Gotchas: LOGIN templates need purpose:USERNAME/PASSWORD fields (else values land as shadowed duplicate customs and fetch returns empty); PASSWORD category rejects CLI templates — use API_CREDENTIAL; desktop-app auth prompts auto-dismiss under batch load and empty fetches look like data loss (they're not — retry). Kept a validated base64 BACKUP_HOME_SECRETS note as belt-and-braces; recipes committed to every repo's .env.example."
+  },
+  {
+    "id": "s-micwatch-idle",
+    "subject": "Dead-mic detection, GPU idle unload, small CPU default (0.7.0)",
+    "completedAt": "2026-12-18",
+    "learnings": "A blue, animated bubble proves only that the stream OPENED, not that signal flows: the soundwire card on pro-audio read digital zero and looked identical to a mumbled take, so classify the signal (peak<=2 LSB) on the miss path and name the pactl fix. Check prime-select before blaming the driver: intel mode blacklists nvidia by design. Benchmark CPU rungs on a real code-switch clip before trusting a default (base mangled KPI/CI/pull request; small is 0.27x RTF). And a stash command with an unquoted multi-path zsh variable silently stashes nothing: verify baselines with git status afterward."
   }
 ]

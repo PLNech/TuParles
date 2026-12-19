@@ -797,6 +797,8 @@ class TestCaptureTarget:
 class TestMacOriginPaste:
     def test_capture_records_front_pid(self, monkeypatch):
         monkeypatch.setitem(delivery._SESSION, "macos", True)
+        # A Wayland dev box checks Wayland first; this test is about the Mac path.
+        monkeypatch.setitem(delivery._SESSION, "wayland", False)
         monkeypatch.setattr(delivery, "_macos_front_pid", lambda: "4242")
         t = delivery.capture_target()
         assert t.pid == "4242" and t.window_id == ""

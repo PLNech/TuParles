@@ -34,10 +34,13 @@ def test_login_item_check_never_prompts(monkeypatch) -> None:
     assert rows[0][0] == "?"  # no ticket → warning, not a failed install
 
 
-def test_version_row_reports_the_running_code() -> None:
+def test_version_row_reports_the_running_code(monkeypatch) -> None:
+    import importlib.metadata
+
     from tuparles.bugreport import app_version
     from tuparles.doctor import _check_version
 
+    monkeypatch.setattr(importlib.metadata, "version", lambda _name: app_version())
     rows: list[tuple[str, str, str]] = []
     _check_version(rows)
     assert rows[0][2] == app_version()

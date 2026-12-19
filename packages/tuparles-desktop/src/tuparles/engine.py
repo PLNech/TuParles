@@ -23,6 +23,8 @@ import importlib
 import os
 import subprocess
 import tempfile
+import threading
+import time
 import wave
 from pathlib import Path
 from types import ModuleType
@@ -1192,6 +1194,21 @@ def _cpu_fallback_factory():
         return QwenCpuEngine()
 
 
+def _default_gpu_factory():
+    """The CUDA engine, in a child process when idle unload is on (the only way
+    the dGPU can power down between takes — see gpu_worker.py), in-process when
+    it is off (`gpu_idle_unload_s` = 0: resident, no pipe, no spawn)."""
+    try:
+        idle = float(settings.get("gpu_idle_unload_s") or 0)
+    except (TypeError, ValueError):
+        idle = 0.0
+    if idle > 0:
+        from tuparles.gpu_proc import GpuProcessEngine
+
+        return GpuProcessEngine()
+    return GpuEngine()
+
+
 class ResilientEngine:
     """GPU engine with mid-session recovery.
 
@@ -1212,7 +1229,7 @@ class ResilientEngine:
     """
 
     def __init__(
-        self, gpu_factory=GpuEngine, cpu_factory=_cpu_fallback_factory
+        self, gpu_factory=_default_gpu_factory, cpu_factory=_cpu_fallback_factory
     ) -> None:
         self._gpu_factory = gpu_factory
         self._cpu_factory = cpu_factory
@@ -1230,6 +1247,16 @@ class ResilientEngine:
         # constructor*, so "build it, then fall back" would still take the
         # memory the user is trying to leave free. Lazy is the whole feature.
         self._gpu = None if self._on_cpu else gpu_factory()
+        # Idle unload (setting `gpu_idle_unload_s`): after N s with no GPU decode
+        # the CUDA engine is dropped so the dGPU can power down; the next take
+        # rebuilds it lazily (warm() starts that while the user is still
+        # speaking). `_busy` keeps the timer from pulling the card mid-decode.
+        self._state_lock = threading.RLock()
+        self._idle_released = False
+        self._busy = 0
+        self._last_gpu_use = time.monotonic()
+        self._idle_timer: threading.Timer | None = None
+        self._arm_idle()
 
     @property
     def engine_name(self) -> str:
@@ -1272,7 +1299,9 @@ class ResilientEngine:
         # to the CPU engine, which now streams via its own small model (#127).
         if self._on_cpu:
             return self._cpu_engine().supports_partials
-        return self._gpu is not None
+        # An idle-unloaded GPU is about to be warm again (warm() ran at take-arm),
+        # so live previews stay on; they simply start once the model is back.
+        return self._gpu is not None or self._idle_released
 
     @property
     def partial_window_s(self) -> int:
@@ -1298,9 +1327,12 @@ class ResilientEngine:
         # `_gpu is None` is now reachable without a fallback having happened —
         # the preference leaves it unbuilt — so belt-and-braces it here rather
         # than trusting the two flags to stay in step.
+        if not self._on_cpu and self._gpu is None and self._idle_released:
+            self._ensure_gpu()  # the final decode WAITS for the card, never CPU
         if self._on_cpu or self._gpu is None:
             return self._cpu_engine().transcribe(audio, context)
         gpu = self._gpu
+        self._enter_gpu()
         try:
             return gpu.transcribe(audio, context)
         except Exception as exc:
@@ -1313,6 +1345,8 @@ class ResilientEngine:
             self._on_cpu = True
             self._on_cpu_reason = "failure"
             return self._cpu_engine().transcribe(audio, context)
+        finally:
+            self._exit_gpu()
 
     def reset_partial_language(self) -> None:
         # Reset BOTH backends, not just the live one (2026-07-16). A take that
@@ -1343,9 +1377,14 @@ class ResilientEngine:
         try:
             if self._on_cpu:
                 return self._cpu_engine().transcribe_partial(audio)
-            if self._gpu is None:
-                return ""
-            return self._gpu.transcribe_partial(audio)
+            gpu = self._gpu
+            if gpu is None:
+                return ""  # unloaded / still warming: previews resume when ready
+            self._enter_gpu()
+            try:
+                return gpu.transcribe_partial(audio)
+            finally:
+                self._exit_gpu()
         except Exception:
             return ""
 
@@ -1388,6 +1427,83 @@ class ResilientEngine:
                 self._on_cpu_reason = "failure"
                 print("Préférence CPU levée mais le GPU ne répond pas, on reste CPU")
 
+    # -- idle unload ---------------------------------------------------------
+
+    def _idle_after(self) -> float:
+        try:
+            return float(settings.get("gpu_idle_unload_s") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _arm_idle(self) -> None:
+        """(Re)start the one-shot idle timer. Cheap: a single daemon Timer, no
+        polling thread."""
+        idle = self._idle_after()
+        with self._state_lock:
+            if self._idle_timer is not None:
+                self._idle_timer.cancel()
+                self._idle_timer = None
+            if idle <= 0 or self._gpu is None:
+                return
+            timer = threading.Timer(idle, self._idle_check)
+            timer.daemon = True
+            self._idle_timer = timer
+            timer.start()
+
+    def _enter_gpu(self) -> None:
+        with self._state_lock:
+            self._busy += 1
+
+    def _exit_gpu(self) -> None:
+        with self._state_lock:
+            self._busy = max(0, self._busy - 1)
+            self._last_gpu_use = time.monotonic()
+        self._arm_idle()
+
+    def _idle_check(self) -> None:
+        """Timer callback: unload only if the card really has been idle."""
+        idle = self._idle_after()
+        with self._state_lock:
+            if self._gpu is None or self._on_cpu or idle <= 0:
+                return
+            waited = time.monotonic() - self._last_gpu_use
+            if self._busy or waited < idle:
+                rearm = True
+            else:
+                rearm = False
+                self._release_gpu()
+                self._idle_released = True
+                print(
+                    f"GPU libéré après {idle:.0f} s d'inactivité (rechargé à la demande)"
+                )
+        if rearm:
+            self._arm_idle()
+
+    def _ensure_gpu(self) -> None:
+        """Rebuild an idle-released engine. A failed rebuild means the card is
+        really gone: mark the sticky failure fallback like a decode failure."""
+        with self._state_lock:
+            if self._gpu is not None or self._on_cpu or not self._idle_released:
+                return
+            t0 = time.monotonic()
+            if self._rebuild_gpu():
+                self._idle_released = False
+                self._last_gpu_use = time.monotonic()
+                print(f"GPU rechargé en {time.monotonic() - t0:.1f} s")
+            else:
+                self._idle_released = False
+                self._on_cpu = True
+                self._on_cpu_reason = "failure"
+                print("GPU indisponible au rechargement : CPU pour la session")
+        self._arm_idle()
+
+    def warm(self) -> None:
+        """Start reloading an idle-released GPU in the background. Called when a
+        take is armed, so the model loads while the user speaks and the final
+        decode finds it ready. No-op when nothing was released."""
+        if self._idle_released and not self._on_cpu:
+            threading.Thread(target=self._ensure_gpu, daemon=True).start()
+
     def _release_gpu(self) -> None:
         """Drop the CUDA engine and the VRAM with it.
 
@@ -1397,7 +1513,11 @@ class ResilientEngine:
         of a cycle, and "later" is not good enough when the point is to hand
         the card to another process now.
         """
-        self._gpu = None
+        gpu, self._gpu = self._gpu, None
+        close = getattr(gpu, "close", None)
+        if callable(close):  # a child-process engine: exit == the card sleeps
+            close()
+        del gpu
         gc.collect()
 
     def _rebuild_gpu(self) -> bool:

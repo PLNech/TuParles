@@ -76,7 +76,7 @@ QWEN_THREADS = 14
 # overridable via the `whispercpp_model` setting; threads reuse the qwen-measured
 # P-core sweet spot (the same BLAS plateau applies). pywhispercpp resolves a
 # bundled ggml weight by name, or pass an absolute path to a .bin.
-WHISPERCPP_MODEL = "base"
+WHISPERCPP_MODEL = "small"
 WHISPERCPP_THREADS = QWEN_THREADS
 
 # Apple Silicon GPU rung. mlx-community ships the same large-v3-turbo weights

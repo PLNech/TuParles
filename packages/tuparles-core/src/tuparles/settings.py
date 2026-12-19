@@ -143,7 +143,7 @@ _DEFAULTS: dict[str, object] = {
     # on a capable CPU host (the Pi 5 / domovoy rung). A name fetches a ggml
     # weight; an absolute path to a .bin also works. Only consulted when the
     # whisper.cpp rung is the live CPU engine; faster-whisper on GPU is untouched.
-    "whispercpp_model": "base",
+    "whispercpp_model": "small",
     # Which MLX weight the Apple Silicon GPU rung loads (darwin arm64). Same
     # family as the CUDA rung — large-v3-turbo — so a code-switched take hears
     # the same model on both boxes. A HF repo id, or an absolute path to a
@@ -204,6 +204,16 @@ _DEFAULTS: dict[str, object] = {
     # as honest, not broken. Sticky for the session (the fallback is), shown once.
     # It's a setting: on by default, silence it if you know what blue means.
     "backend_toast": True,
+    # When a take comes back empty AND its audio is digital silence (or near it),
+    # say so — "Micro muet", with the fix in the journal — instead of the generic
+    # "Je n'ai pas bien saisi", which reads as the user's fault. It's a setting:
+    # on by default; the signal check is a numpy peak on audio we already hold.
+    "mic_watch": True,
+    # GPU idle unload: after this many seconds with no GPU decode, drop the CUDA
+    # engine (frees VRAM + the context, so a hybrid laptop's dGPU can power down
+    # under prime on-demand); the next take rebuilds it in the background while
+    # you speak (warm()). 0 = keep it resident. It's a setting: 60 s by default.
+    "gpu_idle_unload_s": 60,
     # Trim leading/trailing silence off a take before decode (#131). The win is
     # the CPU rungs: qwen/whisper.cpp decode every silent second (a field case —
     # a 51.2 s take → 20.8 s qwen decode, roughly half of it a forgotten-mic

@@ -117,6 +117,20 @@ def _run(args: list[str]) -> str | None:
     return proc.stdout if proc.returncode == 0 else None
 
 
+def query_json(kind: str) -> list[dict]:
+    """`pactl -f json list <kind>` (sources, cards…) as dicts; [] when the
+    sound server, pactl, or its JSON mode is unavailable. For diagnostics that
+    need more than names — mute, volume, card profile (see micwatch)."""
+    if not available():
+        return []
+    raw = _run(["-f", "json", "list", kind])
+    try:
+        data = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+
+
 def default_source_name() -> str | None:
     """The desktop's own default source, so the picker can mark it."""
     out = _run(["get-default-source"])

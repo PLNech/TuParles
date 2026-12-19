@@ -43,7 +43,7 @@ class TestReflection:
     def test_shipped_defaults_are_preselected(self, tmp_path, monkeypatch):
         dlg = _qt(tmp_path, monkeypatch)
         assert _selected_id(dlg, "mlx") == "mlx-large-v3-turbo"
-        assert _selected_id(dlg, "whispercpp") == "ggml-base"
+        assert _selected_id(dlg, "whispercpp") == "ggml-small"
 
     def test_page_sits_between_writing_and_decoding(self, tmp_path, monkeypatch):
         dlg = _qt(tmp_path, monkeypatch)
