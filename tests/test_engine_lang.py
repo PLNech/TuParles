@@ -1,5 +1,24 @@
+from types import SimpleNamespace
+
+import numpy as np
+
 from tuparles import engine
 from tuparles.engine import decode_language_opts, locked_language
+
+
+def test_batched_decode_can_consume_vad_options_on_every_take(monkeypatch):
+    seen = []
+
+    def decode(pcm, *, vad_parameters, **kwargs):
+        seen.append(vad_parameters.pop("max_speech_duration_s"))
+        return [], SimpleNamespace()
+
+    gpu = engine.GpuEngine.__new__(engine.GpuEngine)
+    gpu._batched = SimpleNamespace(transcribe=decode)
+    monkeypatch.setattr(engine, "_vocab_prompt", lambda: None)
+    for _ in range(2):
+        gpu.transcribe(np.zeros(16_000, dtype=np.int16))
+    assert seen == [30, 30]
 
 
 class TestDecodeLanguageOpts:

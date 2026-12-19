@@ -38,3 +38,5 @@ jobs:
       # PYTHONPATH is set portably via pyproject's [tool.pytest.ini_options]
       # `pythonpath` (a list, so no `:` vs `;` separator hazard across OSes).
       - run: pytest -q
+      # Deterministic CLI accounting only: no Metal, Piper, model or audio I/O.
+      - run: python scripts/bench_incremental.py --self-test

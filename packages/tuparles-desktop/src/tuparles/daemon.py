@@ -54,8 +54,10 @@ from tuparles.delivery import (
     to_clipboard,
 )
 from tuparles.engine import carryover_context, load_engine, locked_language
+from tuparles.incremental import IncrementalTake
 from tuparles.pipeline import postprocess, preview
 from tuparles.preprocess import compress_speech, trim_silence
+from tuparles.transcription import Transcription
 
 # Quiet-take rescue (see Controller._rescue_quiet): a final decode carrying
 # fewer than RESCUE_PARTIAL_RATIO of the last partial's words is suspect —
@@ -63,6 +65,13 @@ from tuparles.preprocess import compress_speech, trim_silence
 # ratio is noise (a 3-word take), so the rescue never arms.
 RESCUE_PARTIAL_RATIO = 0.6
 RESCUE_MIN_PARTIAL_WORDS = 5
+INCREMENTAL_WINDOW_S = 40
+
+
+@dataclass
+class _IncrementalDecode:
+    state: IncrementalTake
+    preview_failed: bool = False  # read and written under the engine lock
 
 
 @dataclass
@@ -80,6 +89,10 @@ class _QueuedTake:
     stop_s: float = 0.0
     mode: str = "toggle"  # how the take ended: "hold" (combo released) | "toggle"
     raw_audio_s: float = 0.0  # duration BEFORE the silence trim, for forensics (#131)
+    stop_requested_at: float | None = None  # monotonic, at the GUI toggle
+    enqueued_at: float | None = None
+    incremental: _IncrementalDecode | None = None
+    audio_offset: int | None = 0  # leading samples removed, None if unmappable
 
 
 class Bridge(QObject):
@@ -129,6 +142,7 @@ class Controller(QObject):
         self._recorder = recorder
         self._engine_lock = threading.Lock()  # partials vs final decode
         self._partial_stop: threading.Event | None = None
+        self._incremental: _IncrementalDecode | None = None
         self._preview_generation = 0
         self._press_started_take = False  # hold-to-talk: release only stops
         # a recording the same press started, never an ongoing toggled take
@@ -184,6 +198,7 @@ class Controller(QObject):
             return  # the recorder is tearing down; ignore until it frees so a
             # fast second press can't race the off-GUI stop() (#10)
         if self._recorder.recording:
+            stop_requested_at = time.monotonic()
             self._press_started_take = False
             self._stopping = True
             if self._partial_stop is not None:
@@ -196,13 +211,14 @@ class Controller(QObject):
             # one is still decoding (#14). The guard serializes only the (fast)
             # teardown, not the decode.
             partial, target = self._last_partial, self._target
+            incremental, self._incremental = self._incremental, None
             mode = "hold" if self._ending_via_hold else "toggle"
             self._ending_via_hold = False
             self._bubble.start_processing()
             self._bridge.state.emit("processing")
             threading.Thread(
                 target=self._stop_and_enqueue,
-                args=(target, partial, mode),
+                args=(target, partial, mode, stop_requested_at, incremental),
                 daemon=True,
             ).start()
         else:
@@ -217,6 +233,15 @@ class Controller(QObject):
             self._press_started_take = True
             self._last_partial = ""  # fresh take, no preview shown yet (#10)
             self._preview_generation += 1
+            # The event belongs to this take. A later start cannot clear it.
+            stop_event = self._partial_stop = threading.Event()
+            self._incremental = None
+            if getattr(self._engine, "supports_incremental", False) and settings.get(
+                "incremental_mlx"
+            ):
+                state = IncrementalTake(self._engine)
+                state.stop_requested = stop_event.is_set
+                self._incremental = _IncrementalDecode(state)
             # The bubble and the tray go live NOW, before the mic opens.
             # Opening the stream on this thread stalled the whole UI 2.7 s on
             # the first Mac take (the watchdog logged it): the press felt dead
@@ -227,22 +252,18 @@ class Controller(QObject):
             self._bubble.start_recording()
             self._bridge.state.emit("recording")
             threading.Thread(
-                target=self._arm_capture, daemon=True, name="arm-capture"
+                target=self._arm_capture,
+                args=(stop_event, self._preview_generation, self._incremental),
+                daemon=True,
+                name="arm-capture",
             ).start()
-            if getattr(self._engine, "supports_partials", False):
-                # This event belongs only to this take. A later start never
-                # clears it, even if the old worker is still decoding.
-                stop_event = threading.Event()
-                self._partial_stop = stop_event
-                threading.Thread(
-                    target=self._partials_loop,
-                    args=(stop_event, self._preview_generation),
-                    daemon=True,
-                ).start()
-            else:
-                self._partial_stop = None
 
-    def _arm_capture(self) -> None:
+    def _arm_capture(
+        self,
+        stop_event: threading.Event,
+        generation: int,
+        incremental: _IncrementalDecode | None,
+    ) -> None:
         """Open the mic off the GUI thread, then say the take is armed.
 
         The destination window is snapshotted here, on the worker, while the
@@ -260,9 +281,18 @@ class Controller(QObject):
                 f"target={self._target.wm_class or '?'!r} @{self._target.window_id or '?'}"
             )
         except Exception as exc:
+            stop_event.set()
+            self._partial_stop = None
+            self._incremental = None
             print(f"take arm failed: {str(exc)[:120]}")
             self._bridge.error.emit("Micro indisponible")
             self._bridge.state.emit("idle")
+        else:
+            threading.Thread(
+                target=self._partials_loop,
+                args=(stop_event, generation, incremental),
+                daemon=True,
+            ).start()
         finally:
             self._stopping = False
 
@@ -277,6 +307,7 @@ class Controller(QObject):
         self._stopping = True  # block re-entry while the stream tears down
         if self._partial_stop is not None:
             self._partial_stop.set()
+        self._incremental = None
         self._bubble.cancel()
         self._emit_state()
         print("take cancelled (Esc)")
@@ -316,17 +347,22 @@ class Controller(QObject):
             self._bubble, "hide", Qt.ConnectionType.BlockingQueuedConnection
         )
 
-    def _partials_loop(self, stop_event: threading.Event, generation: int) -> None:
+    def _partials_loop(
+        self,
+        stop_event: threading.Event,
+        generation: int,
+        incremental: _IncrementalDecode | None,
+    ) -> None:
         """Self-paced greedy preview of this recording's bounded audio tail."""
-        # Reset the engine's language state under the same lock as every
-        # decode. The prior take may still be finishing a partial when this
-        # worker starts; waiting here keeps that work off the GUI thread.
-        with self._engine_lock:
-            if stop_event.is_set():
-                return
-            reset_lang = getattr(self._engine, "reset_partial_language", None)
-            if callable(reset_lang):
-                reset_lang()
+        if incremental is None:
+            # The capability probe can switch backends. Serialize it and the
+            # language reset with any decode left running from a prior take.
+            with self._engine_lock:
+                if stop_event.is_set() or not getattr(
+                    self._engine, "supports_partials", False
+                ):
+                    return
+                self._reset_partial_language()
         while not stop_event.is_set():
             started = time.monotonic()
             # Tail window only: the bubble elides left so older audio is
@@ -337,13 +373,33 @@ class Controller(QObject):
             # detection tracks the current language (#3 follow-up). Hot-read so
             # a setting change applies to the next tick, no restart.
             window_s = getattr(self._engine, "partial_window_s", PARTIAL_WINDOW_S)
-            audio = self._recorder.snapshot(max_samples=SAMPLE_RATE * window_s)
+            if incremental is not None and not incremental.preview_failed:
+                audio, offset = self._recorder.snapshot_with_offset(
+                    max_samples=SAMPLE_RATE * INCREMENTAL_WINDOW_S
+                )
+            else:
+                audio = self._recorder.snapshot(max_samples=SAMPLE_RATE * window_s)
+                offset = 0
             if audio.size >= SAMPLE_RATE * PARTIAL_MIN_AUDIO_S:
                 with self._engine_lock:
                     if stop_event.is_set():
                         return
                     try:
-                        text = self._engine.transcribe_partial(audio)
+                        if incremental is not None and not incremental.preview_failed:
+                            try:
+                                text = incremental.state.update(audio, offset=offset)
+                            except Exception:
+                                incremental.preview_failed = True
+                                if stop_event.is_set():
+                                    return
+                                print(
+                                    "incremental preview failed; returning to full-take decoding"
+                                )
+                                text = incremental.state.transcribe_partial(audio)
+                        elif incremental is not None:
+                            text = incremental.state.transcribe_partial(audio)
+                        else:
+                            text = self._engine.transcribe_partial(audio)
                     except Exception:
                         text = ""  # a dropped partial is invisible; final decode rules
                 if text and not stop_event.is_set():
@@ -360,6 +416,11 @@ class Controller(QObject):
                     self._bridge.preview_candidate.emit(generation, text, preview(text))
             elapsed = time.monotonic() - started
             stop_event.wait(max(0.1, PARTIAL_PERIOD_S - elapsed))
+
+    def _reset_partial_language(self) -> None:
+        reset_lang = getattr(self._engine, "reset_partial_language", None)
+        if callable(reset_lang):
+            reset_lang()
 
     @Slot(int, str, str)
     def _publish_partial(self, generation: int, raw: str, display: str) -> None:
@@ -394,7 +455,12 @@ class Controller(QObject):
         self._bridge.state.emit(state)
 
     def _stop_and_enqueue(
-        self, target: DeliveryTarget, partial: str, mode: str = "toggle"
+        self,
+        target: DeliveryTarget,
+        partial: str,
+        mode: str = "toggle",
+        stop_requested_at: float | None = None,
+        incremental: _IncrementalDecode | None = None,
     ) -> None:
         """Worker entry for a toggle-stop: drain the recorder (the 65 s freeze
         risk, off the GUI thread) then ENQUEUE the take for decode. Clearing
@@ -410,8 +476,29 @@ class Controller(QObject):
             # the CPU rungs, which decode every silent second, gain the most. Trims
             # the returned copy ONLY; Recorder._chunks (live capture) is untouched.
             # Never raises (see trim_silence); off → the raw buffer, unchanged.
+            offset: int | None = 0
             if settings.get("trim_silence"):
-                audio = trim_silence(audio)
+                trimmed = trim_silence(audio)
+                if incremental is not None and trimmed is not audio:
+                    # Incremental timestamps refer to the untrimmed capture.
+                    # A copy or a strided view cannot prove a contiguous span.
+                    if (
+                        trimmed.dtype == audio.dtype
+                        and trimmed.flags.c_contiguous
+                        and np.shares_memory(trimmed, audio)
+                    ):
+                        offset, remainder = divmod(
+                            trimmed.ctypes.data - audio.ctypes.data, audio.itemsize
+                        )
+                        if (
+                            remainder
+                            or offset < 0
+                            or offset + trimmed.size > audio.size
+                        ):
+                            offset = None
+                    else:
+                        offset = None
+                audio = trimmed
             trimmed_s = audio.size / SAMPLE_RATE
             self._seq += 1
             take = _QueuedTake(
@@ -422,9 +509,15 @@ class Controller(QObject):
                 stop_s=stop_s,
                 mode=mode,
                 raw_audio_s=raw_s,
+                incremental=incremental,
+                audio_offset=offset,
+                stop_requested_at=t_stop
+                if stop_requested_at is None
+                else stop_requested_at,
             )
             with self._pending_lock:
                 self._pending += 1
+            take.enqueued_at = time.monotonic()
             self._decode_q.put(take)
             self._bridge.queued.emit(take.seq)
             # Forensics first-class: name the trim delta at the moment it happens.
@@ -520,7 +613,7 @@ class Controller(QObject):
             conditioned = compress_speech(take.audio)
             with self._engine_lock:
                 t0 = time.monotonic()
-                result2 = self._engine.transcribe(conditioned, context)
+                result2 = self._transcribe_full(take, conditioned, context)
                 redecode_s = time.monotonic() - t0
             # on_syntax_fire stays None: the first pass already counted this
             # take's syntax telemetry; a rescue must not double-count it.
@@ -546,7 +639,9 @@ class Controller(QObject):
             print(f"rescue failed ({str(exc)[:80]}); keeping original")
         return text, result, None
 
-    def _take_language(self) -> str | None:
+    def _take_language(
+        self, incremental: _IncrementalDecode | None = None
+    ) -> str | None:
         """The language the in-flight take will decode in, as far as it is
         knowable BEFORE the final decode — the carryover gate's other half.
 
@@ -561,9 +656,24 @@ class Controller(QObject):
         selected = settings.get("languages") or []
         if len(selected) == 1:
             return str(selected[0]).lower()
+        if incremental is not None:
+            return (
+                None
+                if incremental.preview_failed
+                else incremental.state.partial_language
+            )
         return getattr(self._engine, "partial_language", None)
 
+    def _transcribe_full(
+        self, take: _QueuedTake, audio: np.ndarray, context: str | None
+    ) -> Transcription:
+        if take.incremental is not None:
+            return take.incremental.state.transcribe_full(audio, context)
+        return self._engine.transcribe(audio, context)
+
     def _finish(self, take: _QueuedTake) -> None:
+        started = time.monotonic()
+        queue_s = started - take.enqueued_at if take.enqueued_at is not None else 0.0
         audio, stop_s = take.audio, take.stop_s
         try:
             # Acquiring the lock can block behind an in-flight partial decode:
@@ -572,35 +682,75 @@ class Controller(QObject):
             # delivery gets that tail as decode left-context, so the cold-started
             # first words ("on vient" → "rien") and a re-dictation after a delete
             # decode better. Bias-only; GPU-only in practice (qwen ignores it).
-            context = carryover_context(
-                self._last_delivered,
-                time.monotonic() - self._last_delivered_t,
-                enabled=bool(settings.get("context_carryover")),
-                window_s=float(settings.get("context_carryover_window_s")),
-                max_chars=int(settings.get("context_carryover_max_chars")),
-                # Language gate (2026-11-13): the tail only rides into a take
-                # decoded in the SAME language — a mismatched or unknowable
-                # language drops the hint (a poisoned carryover biases a whole
-                # take; a lost one costs an onset fumble at worst).
-                carried_lang=self._last_delivered_lang,
-                take_lang=self._take_language(),
-            )
             t_lock = time.monotonic()
+            used_incremental = False
+            incremental = take.incremental
             with self._engine_lock:
                 lock_wait_s = time.monotonic() - t_lock
+                context = carryover_context(
+                    self._last_delivered,
+                    time.monotonic() - self._last_delivered_t,
+                    enabled=bool(settings.get("context_carryover")),
+                    window_s=float(settings.get("context_carryover_window_s")),
+                    max_chars=int(settings.get("context_carryover_max_chars")),
+                    # The hint rides only when both takes agree on language.
+                    carried_lang=self._last_delivered_lang,
+                    take_lang=(
+                        self._take_language(incremental)
+                        if incremental is not None
+                        else self._take_language()
+                    ),
+                )
                 t_decode = time.monotonic()
-                result = self._engine.transcribe(audio, context)
+                if (
+                    incremental is not None
+                    and not incremental.preview_failed
+                    and take.audio_offset is not None
+                ):
+                    try:
+                        result = incremental.state.finish(
+                            audio, context, offset=take.audio_offset
+                        )
+                        used_incremental = incremental.state.used_incremental
+                    except Exception:
+                        print("incremental final failed; decoding the full take")
+                        result = self._transcribe_full(take, audio, context)
+                else:
+                    result = self._transcribe_full(take, audio, context)
                 decode_s = time.monotonic() - t_decode
             t_post = time.monotonic()
-            text = postprocess(
-                result.text,
-                on_syntax_fire=lambda name: telemetry.event("syntax.used", name=name),
-            )
+            syntax_used: list[str] = []
+            text = postprocess(result.text, on_syntax_fire=syntax_used.append)
             post_s = time.monotonic() - t_post
+            if used_incremental:
+                candidate = parse_command(text)
+                if candidate is not None and candidate.action != "literal":
+                    # A dropped or revised word can turn dictation into an
+                    # edit. Only a full decode may authorize that edit.
+                    t_lock = time.monotonic()
+                    with self._engine_lock:
+                        t_decode = time.monotonic()
+                        lock_wait_s += t_decode - t_lock
+                        result = self._transcribe_full(take, audio, context)
+                        decode_s += time.monotonic() - t_decode
+                    used_incremental = False
+                    t_post = time.monotonic()
+                    syntax_used.clear()
+                    text = postprocess(result.text, on_syntax_fire=syntax_used.append)
+                    post_s += time.monotonic() - t_post
+            for name in syntax_used:
+                telemetry.event("syntax.used", name=name)
             # Quiet-take rescue: when the final lands far below what the live
             # partials already showed, re-decode a speech-compressed copy and
             # keep the richer result (see _rescue_quiet).
             text, result, rescued = self._rescue_quiet(take, text, result, context)
+            if incremental is not None:
+                telemetry.event(
+                    "decode.incremental",
+                    seq=take.seq,
+                    used=used_incremental and not rescued,
+                    committed_s=incremental.state.committed_samples / SAMPLE_RATE,
+                )
             # Command layer: a take is EITHER an edit command or text, never
             # both. A literal-escape ('dis "efface"') unwraps back to text.
             cmd = parse_command(text)
@@ -619,7 +769,8 @@ class Controller(QObject):
                 t1 = time.monotonic()
                 mn0 = mapping_canary.count()
                 self._deliver(text, take.target, take.seq)
-                deliver_s = time.monotonic() - t1
+                delivered_at = time.monotonic()
+                deliver_s = delivered_at - t1
                 mn_delta = mapping_canary.count() - mn0
                 # Remember for the next take's onset carryover (#18) — text,
                 # and the language the carryover gate compares against.
@@ -634,15 +785,29 @@ class Controller(QObject):
                     if take.raw_audio_s - audio_s > 0.05
                     else ""
                 )
-                # Full per-step breakdown: stop (GUI thread) + lock-wait +
-                # decode + post-process + deliver. The dominant term names
-                # the freeze; total ≈ perceived stop→paste latency.
+                # Wall time also includes worker startup, trim, queue, rescue
+                # and command parsing. Delivery returning does not establish
+                # when the target app painted the paste.
+                total_note = (
+                    f", stop_to_delivery {delivered_at - take.stop_requested_at:.2f}s"
+                    if take.stop_requested_at is not None
+                    else ""
+                )
+                # On macOS these use the same clock as mach_absolute_time in
+                # the paste receiver. Measure from the GUI stop, regardless
+                # of when a log watcher reads this line.
+                if IS_MACOS and take.stop_requested_at is not None:
+                    total_note += (
+                        f", stop_mono_s={take.stop_requested_at:.9f}"
+                        f", delivery_mono_s={delivered_at:.9f}"
+                    )
                 print(
                     f"take #{take.seq} delivered: {audio_s:.0f}s audio{trim_note}, "
                     f"{len(text)} chars, lang={result.language}, mode={take.mode}, "
                     f"→{take.target.wm_class or '?'!r} | stop {stop_s:.2f}s, "
                     f"lock {lock_wait_s:.2f}s, decode {decode_s:.2f}s, "
-                    f"post {post_s:.2f}s, deliver {deliver_s:.2f}s"
+                    f"post {post_s:.2f}s, deliver {deliver_s:.2f}s, "
+                    f"queue {queue_s:.2f}s{total_note}"
                 )
                 # Keymap-churn canary (#10): how many MappingNotify this take's
                 # delivery caused. +0 is the win (paste-only is layout-blind);

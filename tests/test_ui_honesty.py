@@ -63,11 +63,15 @@ class TestRecoveredState:
         assert b._state == "recording"
         assert b._text != "trop tard"
 
-    def test_recovered_badge_is_ctrl_v(self, tmp_path, monkeypatch):
+    @pytest.mark.parametrize(("mac", "shortcut"), [(True, "Cmd+V"), (False, "Ctrl+V")])
+    def test_recovered_badge_is_paste_shortcut(
+        self, tmp_path, monkeypatch, mac, shortcut
+    ):
         b = self._bubble(tmp_path, monkeypatch)
+        monkeypatch.setattr("tuparles.ui.IS_MACOS", mac)
         b.show_recovered("salut")
         badge = b._badge()
-        assert badge is not None and badge[0] == "Ctrl+V"
+        assert badge is not None and badge[0] == shortcut
 
 
 class TestProcessingCounter:

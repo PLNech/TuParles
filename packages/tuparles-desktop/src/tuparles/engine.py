@@ -16,6 +16,7 @@ faster-whisper for live partials (`_CpuPartialsMixin`). The chooser is
 X-or-nothing.
 """
 
+import copy
 import ctypes
 import gc
 import importlib
@@ -274,7 +275,8 @@ class GpuEngine:
             batch_size=16,
             beam_size=5,
             vad_filter=True,
-            vad_parameters=TUNED_VAD_PARAMETERS,
+            # Some faster-whisper versions pop the chunk limit in place.
+            vad_parameters=dict(TUNED_VAD_PARAMETERS),
             # Re-read per decode: `tuparles vocab add` applies to the next
             # take, no restart (like the language setting). Carryover context
             # rides the tail (#18).
@@ -442,6 +444,7 @@ class MlxEngine:
     """
 
     supports_partials = True
+    supports_incremental = True
     active_backend = "gpu"
     partial_window_s = PARTIAL_WINDOW_S
 
@@ -479,13 +482,35 @@ class MlxEngine:
         )
         self._repo = name
         self._partial_lang = StickyLanguage()
+        self.preview_vote: tuple[str | None, float | None] = (None, None)
         # Set by `_language(final=True)`: the take's confident windows disagreed.
         # Gates the per-segment within-selection repair (see the guard).
         self._take_mixed = False
         self.last_segments: list = []
 
+    def for_take(self) -> "MlxEngine":
+        """Share the resident model, never another recording's language state.
+
+        All inference still runs under the controller's single engine lock.
+        No import, model load or audio processing happens on the GUI thread.
+        """
+        decoder = copy.copy(self)
+        decoder._partial_lang = StickyLanguage()
+        decoder.preview_vote = (None, None)
+        decoder._take_mixed = False
+        decoder.last_segments = []
+        return decoder
+
+    def probe_language(self, audio: np.ndarray) -> str | None:
+        """Only strong local evidence can end a phrase group before its budget."""
+        if self._forced_language() is not None:
+            return None
+        language, confidence = self._detect(prepare_pcm(audio))
+        return language if confidence is not None and confidence >= 0.85 else None
+
     def reset_partial_language(self) -> None:
         self._partial_lang.reset()
+        self.preview_vote = (None, None)
 
     @property
     def partial_language(self) -> str | None:
@@ -538,13 +563,15 @@ class MlxEngine:
             windows += 1
         if not votes or windows == 0:
             return None, None, False
-        lang = max(votes, key=votes.get)
+        lang = max(votes, key=votes.__getitem__)
         # Mean per-window confidence for the winner: same scale as one window's
         # raw prob, so the shared PARTIAL_LANG_CONFIDENCE floor keeps meaning.
         return lang, votes[lang] / windows, len(confident) > 1
 
     def _detect_probs(self, pcm: np.ndarray) -> list[tuple[str, float]] | None:
         """The probability table for ONE 30 s window, or None on failure."""
+        if self._mlxt is None:
+            return None
         try:
             model = self._mlxt.ModelHolder.model
             mel = self._mlx.audio.log_mel_spectrogram(
@@ -572,6 +599,8 @@ class MlxEngine:
         """
         forced = self._forced_language()
         if forced is not None:
+            if not final:
+                self.preview_vote = (None, None)
             return forced, None
         detected, prob, mixed = self._detect_vote(pcm)
         if final:
@@ -585,6 +614,7 @@ class MlxEngine:
             ):
                 return detected, prob
             return self._partial_lang.language, None
+        self.preview_vote = detected, prob
         return self._partial_lang.update(detected, prob), prob
 
     def _forced_language(self) -> str | None:
@@ -598,14 +628,14 @@ class MlxEngine:
 
     def _decode(
         self,
-        audio: np.ndarray,
+        pcm: np.ndarray,
         *,
         context: str | None,
         word_timestamps: bool,
         language: str | None,
     ) -> dict:
         result = self._mlx.transcribe(
-            prepare_pcm(audio),
+            pcm,
             path_or_hf_repo=self._repo,
             verbose=None,
             fp16=True,
@@ -631,12 +661,29 @@ class MlxEngine:
     # PARTIAL_LANG_CONFIDENCE floor so a short/noisy chunk's flaky detection
     # cannot *cause* a flip while hunting one.
 
+    def _detector_covers(self, selected: set[str]) -> bool:
+        """MLX returns scores for every language token, even near-zero ones.
+
+        Check the actual model's vocabulary. With an unknown detector or
+        unsupported selection, preserve pick_language's unrestricted fallback.
+        """
+        if self._mlxt is None:
+            return False
+        try:
+            model = self._mlxt.ModelHolder.model
+            tokenizer = self._mlxt.get_tokenizer(
+                model.is_multilingual, num_languages=model.num_languages
+            )
+            return selected.issubset(tokenizer.all_language_codes)
+        except Exception:
+            return False
+
     def _validate_and_correct_segments(
         self, result: dict, language: str | None, audio: np.ndarray
     ) -> None:
         """Detect and fix segment-level language mismatches, in place.
 
-        Each segment's audio chunk is re-detected. A segment confidently in the
+        When a repair is possible, re-detect each segment. A segment confidently in the
         take's dominant language is left alone. One confidently in a language
         OUTSIDE the selection was decoded in translator mode toward something
         the user does not speak, and is re-encoded with the dominant forced. A
@@ -663,6 +710,11 @@ class MlxEngine:
             # some third language): re-encoding toward it would force exactly
             # the language the user didn't ask for — keep every segment.
             return
+        # With a full probability table, pick_language can only return a
+        # selected language. On an unmixed take *every* such result is kept,
+        # so another encoder pass per segment cannot change the transcript.
+        if sel_set and not self._take_mixed and self._detector_covers(sel_set):
+            return
         corrected = False
         for seg in segments:
             start_s = float(seg.get("start") or 0.0)
@@ -670,7 +722,8 @@ class MlxEngine:
             chunk = audio[int(start_s * SAMPLE_RATE) : int(end_s * SAMPLE_RATE)]
             if chunk.size < SAMPLE_RATE // 100:  # too short to decode (~0.01 s)
                 continue
-            seg_lang, seg_prob = self._detect(prepare_pcm(chunk))
+            chunk_pcm = prepare_pcm(chunk)
+            seg_lang, seg_prob = self._detect(chunk_pcm)
             if (
                 seg_lang is None
                 or seg_prob is None
@@ -698,7 +751,7 @@ class MlxEngine:
                 continue
             try:
                 re_encode = self._mlx.transcribe(
-                    prepare_pcm(chunk),
+                    chunk_pcm,
                     path_or_hf_repo=self._repo,
                     verbose=None,
                     fp16=True,
@@ -728,9 +781,10 @@ class MlxEngine:
     ) -> Transcription:
         if audio.size == 0:
             return Transcription("")
-        language, prob = self._language(prepare_pcm(audio), final=True)
+        pcm = prepare_pcm(audio)
+        language, prob = self._language(pcm, final=True)
         result = self._decode(
-            audio, context=context, word_timestamps=True, language=language
+            pcm, context=context, word_timestamps=True, language=language
         )
         # Post-decode language validation: fix segment-level translation flips.
         # Skipped when configuration FORCED the language (lock / single
@@ -739,19 +793,24 @@ class MlxEngine:
         # text. Still runs when the take's language came from detection.
         if self._forced_language() is None:
             self._validate_and_correct_segments(result, language, audio)
-        return Transcription(
-            (result.get("text") or "").strip(),
-            language=result.get("language") or language,
-            language_prob=prob,
-            words=_words_from_mlx(result.get("segments") or []),
+        return _transcription_from_mlx(result, language, prob)
+
+    def decode_known_language(self, audio: np.ndarray, language: str) -> Transcription:
+        """Decode audio whose language the caller already established."""
+        if audio.size == 0:
+            return Transcription("")
+        result = self._decode(
+            prepare_pcm(audio), context=None, word_timestamps=True, language=language
         )
+        return _transcription_from_mlx(result, language)
 
     def transcribe_partial(self, audio: np.ndarray) -> str:
         if audio.size == 0:
             return ""
-        language, _prob = self._language(prepare_pcm(audio), final=False)
+        pcm = prepare_pcm(audio)
+        language, _prob = self._language(pcm, final=False)
         result = self._decode(
-            audio, context=None, word_timestamps=False, language=language
+            pcm, context=None, word_timestamps=False, language=language
         )
         text = (result.get("text") or "").strip()
         return sanitize_partial([_PartialSeg(text)]) if text else ""
@@ -764,6 +823,17 @@ class _PartialSeg:
 
     def __init__(self, text: str) -> None:
         self.text = text
+
+
+def _transcription_from_mlx(
+    result: dict, language: str | None, probability: float | None = None
+) -> Transcription:
+    return Transcription(
+        (result.get("text") or "").strip(),
+        language=result.get("language") or language,
+        language_prob=probability,
+        words=_words_from_mlx(result.get("segments") or []),
+    )
 
 
 def _words_from_mlx(segments) -> list[Word]:

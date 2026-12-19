@@ -198,6 +198,36 @@ class TestBubbleRibbonWiring:
         assert b.width() == WIDTH
         assert b.height() == HEIGHT
 
+    def test_slow_decode_paints_counter_without_rereading_settings(
+        self, tmp_path, monkeypatch
+    ):
+        b = self._bubble(tmp_path, monkeypatch)
+        from unittest.mock import Mock
+
+        from tuparles import settings
+        from tuparles.ui import CONTENT_PAD, HEIGHT
+
+        now = [0.0]
+        b._clock = lambda: now[0]
+        b.set_partial(("le dernier mot " * 50).strip())
+        b.start_processing()
+        assert not b._layout.single_line
+        now[0] = 8.5
+        monkeypatch.setattr(
+            settings, "get", lambda key: pytest.fail(f"paint read {key}")
+        )
+        painter = Mock()
+        b._paint_text(painter)
+        badge, live, history = painter.drawText.call_args_list
+        assert badge.args[2] == "(8s)"
+        assert live.args[0].right() < badge.args[0].right()
+        assert live.args[2].endswith("mot")
+        live_words = live.args[2].removeprefix("… ").split()
+        assert b._layout.live.split()[-len(live_words) :] == live_words
+        assert abs(live.args[0].center().y() - (b.height() - HEIGHT / 2)) <= 1
+        assert history.args[0].left() == CONTENT_PAD
+        assert history.args[0].width() == b.width() - 2 * CONTENT_PAD
+
     def test_long_take_grows_past_two_lines_up_to_a_third(self, tmp_path, monkeypatch):
         pytest.importorskip("PySide6")
         from tuparles.ui import HEIGHT, RIBBON_MAX_HEIGHT_FRAC, WIDTH

@@ -20,9 +20,10 @@ On Wayland there is no xdotool: everything goes through the clipboard
 attempted there — ydotool assumes a US keymap, so on an azerty layout `a`
 lands as `q`.
 
-On macOS the clipboard is `pbcopy` and the paste keystroke is Cmd+V via
-`osascript` (System Events), which needs Accessibility permission. No
-keystroke tool → the text stays on the clipboard and the user pastes.
+On macOS the clipboard is NSPasteboard with `pbcopy` as a fallback. The paste
+keystroke is Cmd+V via Quartz when event posting is permitted, or System
+Events otherwise. When focus cannot be confirmed or key posting fails, the
+user can paste manually.
 
 Long or multi-line text is pasted PROGRESSIVELY — several small single-line
 pastes instead of one big one. Editors like Claude Code collapse a single
@@ -177,7 +178,10 @@ def _x11_wm_class(window_id: str) -> str:
 
 
 def _macos_front_pid() -> str:
-    """Unix pid of the frontmost app, or '' if System Events will not say."""
+    """Unix pid of the frontmost app, or '' if neither backend can read it."""
+    pid = _macos_native_front_pid()
+    if pid:
+        return pid
     try:
         out = subprocess.run(
             [
@@ -195,29 +199,36 @@ def _macos_front_pid() -> str:
         ).stdout.strip()
     except (subprocess.SubprocessError, OSError):
         return ""
-    return out if out.isdigit() else ""
+    return out if out.isascii() and out.isdecimal() and int(out) > 0 else ""
 
 
-def activate_pid(pid: str) -> bool:
-    """Raise the app that owns `pid`. macOS paste has no window id, so the
-    origin app is the unit we can hand focus back to. A dead pid is a no-op."""
-    if not pid or not pid.isdigit():
-        return False
+def _macos_native_front_pid() -> str:
     try:
-        subprocess.run(
-            [
-                "osascript",
-                "-e",
-                f'tell application "System Events" to set frontmost of first process whose unix id is {int(pid)} to true',
-            ],
-            check=False,
-            timeout=2,
-            capture_output=True,
-            env=locale_env.utf8_env(),
-        )
-        return True
-    except (subprocess.SubprocessError, OSError):
+        from AppKit import NSWorkspace
+
+        app = NSWorkspace.sharedWorkspace().frontmostApplication()
+        pid = app.processIdentifier() if app is not None else 0
+        return str(pid) if pid > 0 else ""
+    except Exception:
+        return ""
+
+
+def _macos_native_activate(pid: str) -> bool:
+    from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication
+
+    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+    if app is None or not app.activateWithOptions_(
+        NSApplicationActivateIgnoringOtherApps
+    ):
         return False
+    # AppKit only confirms the request was sent. Wait briefly for the target
+    # to actually become frontmost, then let System Events try if necessary.
+    deadline = time.monotonic() + 0.12
+    while _macos_native_front_pid() != pid:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
 
 
 def activate_window(window_id: str) -> bool:
@@ -297,10 +308,23 @@ def deliver(
     # if it raises (xsel gone/timeout), the take SHOULD fail loudly — deliver()
     # aborts and the daemon's recovery belt copies the partial (see daemon.py
     # _recover_with_partial). to_clipboard uses check=True, so this can raise.
-    to_clipboard(text)
-    t1 = time.monotonic()
-    _type_into_focus(text, target, before_paste, seq=seq)
-    t2 = time.monotonic()
+    macos = _on_macos()
+    write_start = time.monotonic() if macos else t0
+    t1 = None
+    try:
+        to_clipboard(text)
+        t1 = time.monotonic()
+        _type_into_focus(text, target, before_paste, seq=seq)
+    finally:
+        t2 = time.monotonic()
+        if macos:
+            label = "slow" if t2 - write_start > 1.0 else "timing"
+            clipboard_ms = ((t1 if t1 is not None else t2) - write_start) * 1000
+            injection = f"{(t2 - t1) * 1000:.1f}ms" if t1 is not None else "skipped"
+            print(
+                f"deliver: {_seq_tag(seq)}macos {label}: clipboard {clipboard_ms:.1f}ms, "
+                f"focus-injection {injection} ({len(text)} chars)"
+            )
     if restore is not None:
         time.sleep(
             _CLIPBOARD_RESTORE_SETTLE
@@ -319,7 +343,7 @@ def deliver(
     # drags, say which leg (clipboard vs xdotool) so the journal can tell.
     # Skip the warning for a chunked delivery: its pacing is deliberate
     # (one settle + gap per piece), not a stall, so it must not cry wolf.
-    if t2 - t0 > 1.0 and not _should_chunk(text):
+    if not macos and t1 is not None and t2 - t0 > 1.0 and not _should_chunk(text):
         print(
             f"deliver: {_seq_tag(seq)}slow: clipboard {t1 - t0:.1f}s, "
             f"focus-injection {t2 - t1:.1f}s ({len(text)} chars)"
@@ -719,47 +743,119 @@ def _paste_into_focus(focus_class: str = "", seq: "int | None" = None) -> None:
     print(f"deliver: {_seq_tag(seq)}paste: {combo} into '{wm_class.strip() or '?'}'")
 
 
-# Press, then release, with nothing between them. `keystroke "v" using
-# command down` holds the key for as long as System Events takes to return,
-# and macOS key repeat then inserts the paste once per repeat — one take
-# landed four copies of itself. key down / key up is one tap.
-_MACOS_PASTE = (
-    'tell application "System Events"\n'
-    "key down command\n"
-    "key down (ASCII character 118)\n"
-    "key up (ASCII character 118)\n"
-    "key up command\n"
-    "end tell"
-)
+def _macos_paste_script(pid: str) -> str:
+    # Keep focus verification and the keystroke in the same invocation. If
+    # the target quit, refused activation, or lost focus, bail before Cmd+V.
+    lines = ['tell application "System Events"']
+    if pid:
+        lines += [
+            f"set targetApp to first application process whose unix id is {pid}",
+            "if not frontmost of targetApp then",
+            "set frontmost of targetApp to true",
+            "repeat 12 times",
+            "if frontmost of targetApp then exit repeat",
+            "delay 0.01",
+            "end repeat",
+            "end if",
+        ]
+    lines.append(
+        "set frontPID to unix id of first application process whose frontmost is true"
+    )
+    if pid:
+        lines.append(
+            f'if frontPID is not {pid} then error "Paste target is not frontmost"'
+        )
+    # Press and release once. Holding `keystroke ... using command down`
+    # across a System Events call has triggered key repeat on busy machines.
+    lines += [
+        "try",
+        "key down command",
+        'key down "v"',
+        'key up "v"',
+        "key up command",
+        "on error errorText number errorNumber",
+        "try",
+        'key up "v"',
+        "end try",
+        "try",
+        "key up command",
+        "end try",
+        "error errorText number errorNumber",
+        "end try",
+        "end tell",
+    ]
+    return "\n".join(lines)
+
+
+def _macos_native_paste(pid: str) -> bool:
+    """Return False only before any key event has been posted."""
+    try:
+        from Quartz import (
+            CGEventCreateKeyboardEvent,
+            CGEventPostToPid,
+            CGEventSetFlags,
+            CGPreflightPostEventAccess,
+            kCGEventFlagMaskCommand,
+        )
+
+        if not CGPreflightPostEventAccess():
+            return False
+        front = _macos_native_front_pid()
+        if pid and front != pid and not _macos_native_activate(pid):
+            return False
+        destination = pid or front
+        if not destination:
+            return False
+        # kVK_ANSI_V. Flags on the events avoid posting separate modifier
+        # presses that can leave Command down if posting is interrupted.
+        down = CGEventCreateKeyboardEvent(None, 9, True)
+        up = CGEventCreateKeyboardEvent(None, 9, False)
+        if down is None or up is None:
+            return False
+        CGEventSetFlags(down, kCGEventFlagMaskCommand)
+        CGEventSetFlags(up, 0)
+        if _macos_native_front_pid() != destination:
+            return False
+    except Exception:
+        return False
+
+    process_id = int(destination)
+    # Posting to a PID binds both halves of the tap even if focus changes
+    # here. Quartz provides no delivery acknowledgment, so never retry once
+    # the key-down call starts. Still attempt to release the key on error.
+    try:
+        CGEventPostToPid(process_id, down)
+    finally:
+        CGEventPostToPid(process_id, up)
+    return True
 
 
 def _macos_paste(seq: "int | None" = None, pid: str = "") -> None:
-    """One Cmd+V into whatever holds focus. The clipboard already holds the text.
-
-    System Events needs Accessibility. A refusal is logged and the text stays
-    on the clipboard — the same degrade as a missing xsel.
-
-    `pid` is the app that was frontmost when the take started. Activating it
-    first is what makes a mid-chord click onto TuParles still paste there.
-    """
-    if pid and pid != str(os.getpid()):
-        activate_pid(pid)
+    """One Cmd+V into the captured app, or the current app if no PID is set."""
     try:
-        subprocess.run(
-            ["osascript", "-e", _MACOS_PASTE],
-            check=True,
-            timeout=10,
-            capture_output=True,
-            env=locale_env.utf8_env(),
-        )
-    except (subprocess.SubprocessError, OSError) as exc:
+        if pid and (not pid.isascii() or not pid.isdecimal() or int(pid) <= 0):
+            raise ValueError("PID de destination invalide")
+        # A take started from TuParles' panel deliberately follows focus.
+        if pid == str(os.getpid()):
+            pid = ""
+        native = _macos_native_paste(pid)
+        if not native:
+            subprocess.run(
+                ["osascript", "-e", _macos_paste_script(pid)],
+                check=True,
+                timeout=10,
+                capture_output=True,
+                env=locale_env.utf8_env(),
+            )
+    except Exception as exc:
         print(
             f"deliver: {_seq_tag(seq)}paste macOS échoué ({str(exc)[:80]}) — "
             f"transcript au presse-papiers, colle avec Cmd+V "
             f"(Réglages Système › Confidentialité › Accessibilité)"
         )
         return
-    print(f"deliver: {_seq_tag(seq)}paste (macos): cmd+v")
+    backend = "quartz" if native else "system-events"
+    print(f"deliver: {_seq_tag(seq)}paste (macos/{backend}): cmd+v")
 
 
 def _type_into_focus(
@@ -781,7 +877,7 @@ def _type_into_focus(
                 before_paste()
             except Exception:
                 pass
-        _macos_paste(seq, pid=pid)
+        _macos_paste(seq, pid=pid if settings.get("deliver_to") == "origin" else "")
         return
     if _on_wayland():
         # Wayland always pastes (typing garbles azerty). Chunk the long/
@@ -1065,8 +1161,24 @@ def _show_help() -> str:
     return "aide affichée"
 
 
+def _macos_write_clipboard(text: str) -> bool:
+    """Write a Unicode string directly, including from the decode worker."""
+    try:
+        from AppKit import NSPasteboard, NSPasteboardTypeString
+        from objc import autorelease_pool
+
+        with autorelease_pool():
+            board = NSPasteboard.generalPasteboard()
+            if board is None:
+                return False
+            board.clearContents()
+            return bool(board.setString_forType_(text, NSPasteboardTypeString))
+    except Exception:
+        return False
+
+
 def to_clipboard(text: str) -> None:
-    """Put `text` on the clipboard as UTF-8 bytes.
+    """Put `text` on the clipboard, passing explicit UTF-8 to clipboard tools.
 
     The bytes are explicit (`encode("utf-8")`), and so is the child's locale
     (`env=locale_env.utf8_env()`): a GUI/launchd launch has no LANG/LC_CTYPE,
@@ -1075,8 +1187,10 @@ def to_clipboard(text: str) -> None:
     the env alone would leave a locale-dependent Python encode, and the
     explicit bytes alone would leave pbcopy converting them.
     """
-    # macOS: pbcopy owns the general pasteboard. Cmd+V reads it.
     if _on_macos():
+        if _macos_write_clipboard(text):
+            return
+        print("deliver: macos clipboard fallback: pbcopy")
         subprocess.run(
             ["pbcopy"],
             input=text.encode("utf-8"),

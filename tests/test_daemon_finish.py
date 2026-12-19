@@ -86,6 +86,10 @@ class _Recorder:
     def snapshot(self, max_samples=None):
         return self._audio[-max_samples:] if max_samples is not None else self._audio
 
+    def snapshot_with_offset(self, max_samples):
+        tail = self.snapshot(max_samples=max_samples)
+        return tail, self._audio.size - tail.size
+
 
 class _Bubble:
     def __init__(self):
@@ -125,7 +129,8 @@ def test_start_returns_before_the_mic_opens(monkeypatch):
     assert c._bubble.events[0] == "start_recording"  # painted before returning
     assert c._stopping  # the mic has not answered yet
     gate.set()
-    _wait_for(lambda: rec.start_calls == 1)
+    _wait_for(lambda: not c._stopping)
+    assert rec.start_calls == 1
     assert c._target.wm_class == "term"
     assert not c._stopping
 
@@ -175,7 +180,9 @@ def test_combo_release_marks_hold_then_stops(monkeypatch):
     monkeypatch.setattr(
         c,
         "_stop_and_enqueue",
-        lambda target, partial, mode="toggle": captured.update(mode=mode),
+        lambda target, partial, mode, requested, incremental: captured.update(
+            mode=mode, requested=requested
+        ),
     )
 
     # Run the spawned worker inline so the assert isn't racing the thread.
@@ -190,6 +197,7 @@ def test_combo_release_marks_hold_then_stops(monkeypatch):
     c._press_started_take = True
     c.on_combo_release(HOTKEY_HOLD_S + 0.1)  # held long enough → release ends it
     assert captured["mode"] == "hold"
+    assert captured["requested"] <= time.monotonic()
     assert c._ending_via_hold is False  # consumed, not left armed for the next
 
 
@@ -299,6 +307,144 @@ def test_cancel_drops_inflight_and_queued_preview(monkeypatch):
     assert c._last_partial == ""
 
 
+def test_incremental_reuses_only_its_own_take_and_preserves_offsets(monkeypatch):
+    states = []
+    entered = threading.Event()
+    release = threading.Event()
+    samples = daemon_mod.SAMPLE_RATE * daemon_mod.INCREMENTAL_WINDOW_S
+    raw = np.zeros(samples + 29, dtype=np.int16)
+    raw[29] = 42
+
+    class _Incremental:
+        def __init__(self, engine):
+            self.calls = []
+            states.append(self)
+
+        def update(self, pcm, *, offset):
+            self.calls.append((pcm.size, offset, pcm[0]))
+            assert c._engine_lock.locked()
+            assert not self.stop_requested()
+            if self is states[0]:
+                entered.set()
+                assert release.wait(3)
+                assert self.stop_requested()
+                return "old preview"
+            return "new preview"
+
+    c, engine, rec, bridge = _preview_controller(monkeypatch)
+    engine.supports_incremental = True
+    rec._audio = raw
+    monkeypatch.setattr(daemon_mod, "IncrementalTake", _Incremental)
+    monkeypatch.setattr(daemon_mod, "trim_silence", lambda pcm: pcm[17:-23])
+    monkeypatch.setattr(
+        daemon_mod.settings,
+        "get",
+        lambda key: {
+            "queue_depth_cap": 3,
+            "incremental_mlx": True,
+            "trim_silence": True,
+        }.get(key),
+    )
+
+    _start_take(c)
+    old_generation = c._preview_generation
+    assert entered.wait(3)
+    c.toggle()
+    _wait_for(lambda: not c._stopping)
+    queued = c._decode_q.get_nowait()
+    assert queued.incremental.state is states[0]
+    assert queued.audio_offset == 17
+    assert np.shares_memory(queued.audio, raw)
+    assert queued.audio.size == raw.size - 40
+
+    _start_take(c)
+    release.set()
+    assert bridge.preview_candidate.emitted.wait(3)
+    assert c._incremental.state is states[1]
+    assert states[0].stop_requested()
+    assert not states[1].stop_requested()
+    assert states[0].calls == [(samples, 29, 42)]
+    assert states[1].calls == [(samples, 29, 42)]
+    assert engine.calls == 0
+    assert bridge.preview_candidate.emits[0][:2] == (
+        c._preview_generation,
+        "new preview",
+    )
+    c._publish_partial(old_generation, "old preview", "Old preview")
+    assert not bridge.partial.emits
+
+    c.cancel()
+    _wait_for(lambda: not c._stopping)
+    assert c._incremental is None
+    assert c._decode_q.empty()
+    assert states[1].stop_requested()
+
+
+def test_failed_capture_discards_incremental_state_without_preview(monkeypatch):
+    c, engine, rec, bridge = _preview_controller(monkeypatch)
+    engine.supports_incremental = True
+
+    def failed_start():
+        raise RuntimeError("no microphone")
+
+    monkeypatch.setattr(rec, "start", failed_start)
+    monkeypatch.setattr(
+        daemon_mod.settings,
+        "get",
+        lambda key: 3 if key == "queue_depth_cap" else key == "incremental_mlx",
+    )
+    state = SimpleNamespace()
+    monkeypatch.setattr(daemon_mod, "IncrementalTake", lambda engine: state)
+    _start_take(c)
+    assert c._incremental is None
+    assert c._partial_stop is None
+    assert state.stop_requested()
+    assert not bridge.preview_candidate.emits
+    assert bridge.error.emits == [("Micro indisponible",)]
+
+
+def test_incremental_preview_exception_keeps_regular_preview_and_full_final(
+    monkeypatch,
+):
+    class _Incremental:
+        committed_samples = 0
+
+        def __init__(self, engine):
+            pass
+
+        def update(self, pcm, *, offset):
+            raise RuntimeError("incremental preview failed")
+
+        def transcribe_partial(self, pcm):
+            return "fallback preview"
+
+        def transcribe_full(self, pcm, context):
+            return Transcription("fallback final", language="fr")
+
+    c, engine, _rec, bridge = _preview_controller(monkeypatch)
+    engine.supports_incremental = True
+    settings_get = daemon_mod.settings.get
+    monkeypatch.setattr(
+        daemon_mod.settings,
+        "get",
+        lambda key: True if key == "incremental_mlx" else settings_get(key),
+    )
+    monkeypatch.setattr(daemon_mod, "IncrementalTake", _Incremental)
+    monkeypatch.setattr(daemon_mod, "postprocess", lambda text, **k: text)
+    monkeypatch.setattr(daemon_mod.history, "record", lambda *a, **k: None)
+    monkeypatch.setattr(c, "_deliver", lambda *a: None)
+    _start_take(c)
+    assert bridge.preview_candidate.emitted.wait(3)
+    assert bridge.preview_candidate.emits[0][1] == "fallback preview"
+
+    c.toggle()
+    _wait_for(lambda: not c._stopping)
+    queued = c._decode_q.get_nowait()
+    assert queued.incremental.preview_failed
+    c._finish(queued)
+    assert bridge.final.emits == [("fallback final",)]
+
+
 def test_depth_cap_refuses_new_take_with_toast(monkeypatch):
     """At the queue depth cap a new take is refused with a toast, never a silent
     drop and never another audio buffer piled on (#14)."""
@@ -338,7 +484,7 @@ def test_recover_with_partial_noop_without_partial(monkeypatch):
     assert called == []  # never touches the clipboard with empty text
 
 
-def test_finish_decrements_pending_and_signals_delivered(monkeypatch):
+def test_finish_decrements_pending_and_signals_delivered(monkeypatch, capsys):
     """_finish must release its pending slot and emit `delivered` so the next
     take isn't blocked at the cap and the mini-bubble clears (#14/#15)."""
 
@@ -353,7 +499,12 @@ def test_finish_decrements_pending_and_signals_delivered(monkeypatch):
     bridge = _Bridge()
     c = _controller(_Eng(), _Recorder(recording=False), bridge)
     c._pending = 1
-    c._finish(_take(seq=7))
+    take = _take(seq=7)
+    take.stop_requested_at = 10.0
+    take.enqueued_at = 10.5
+    monkeypatch.setattr(daemon_mod, "time", SimpleNamespace(monotonic=lambda: 12.0))
+    c._finish(take)
+    assert "queue 1.50s, stop_to_delivery 2.00s" in capsys.readouterr().out
     assert c._pending == 0
     assert bridge.delivered.emits == [(7,)]
 
@@ -411,6 +562,81 @@ def test_finish_gates_carryover_by_language(monkeypatch):
     # Same language: it rides (the tail now naturally being the previous
     # take's own delivery, recorded with its language).
     assert contexts[-1] == "hello there"
+
+
+@pytest.mark.parametrize(
+    ("incremental_text", "full_text", "expected_text", "command", "used"),
+    [
+        ("bonjour", None, "bonjour", None, True),
+        ("annule", "j’annule mon rendez-vous", "j’annule mon rendez-vous", None, False),
+        ("annule", "annule", None, "undo", False),
+        ("dis annule", None, "annule", None, True),
+        ("message court", None, "réponse prédéfinie", None, True),
+        (None, "récupération", "récupération", None, False),
+    ],
+)
+def test_incremental_finish_confirmation_and_fallback(
+    monkeypatch, incremental_text, full_text, expected_text, command, used
+):
+    calls = []
+
+    class _Incremental:
+        partial_language = "fr"
+        used_incremental = True
+        committed_samples = daemon_mod.SAMPLE_RATE
+
+        def finish(self, audio, context, *, offset):
+            assert c._engine_lock.locked()
+            assert audio is take.audio
+            calls.append(("incremental", context, offset))
+            if incremental_text is None:
+                raise RuntimeError("remainder unavailable")
+            return Transcription(incremental_text, language="fr")
+
+        def transcribe_full(self, audio, context):
+            assert c._engine_lock.locked()
+            assert audio is take.audio
+            calls.append(("full", context))
+            return Transcription(full_text, language="fr")
+
+    engine = SimpleNamespace(partial_language="en")
+    bridge = _Bridge()
+    c = _controller(engine, _Recorder(recording=False), bridge)
+    c._last_delivered = "phrase précédente"
+    c._last_delivered_t = time.monotonic()
+    c._last_delivered_lang = "fr"
+    c._pending = 1
+    take = _take()
+    take.incremental = daemon_mod._IncrementalDecode(_Incremental())
+    take.audio_offset = 53
+
+    seen_commands = []
+    events = []
+    monkeypatch.setattr(daemon_mod, "locked_language", lambda: None)
+    monkeypatch.setattr(daemon_mod, "postprocess", lambda text, **k: text)
+    monkeypatch.setattr(daemon_mod.history, "record", lambda *a, **k: None)
+    monkeypatch.setattr(
+        daemon_mod.telemetry, "event", lambda name, **k: events.append((name, k))
+    )
+    monkeypatch.setattr(
+        daemon_mod.quickchat,
+        "expand_active",
+        lambda text: "réponse prédéfinie" if text == "message court" else None,
+    )
+    monkeypatch.setattr(c, "_deliver", lambda *a: None)
+    monkeypatch.setattr(c, "_run_command", lambda cmd: seen_commands.append(cmd.action))
+
+    c._finish(take)
+
+    assert calls == [("incremental", "phrase précédente", 53)] + (
+        [("full", "phrase précédente")] if full_text is not None else []
+    )
+    assert bridge.final.emits == ([(expected_text,)] if expected_text else [])
+    assert seen_commands == ([command] if command else [])
+    assert (
+        "decode.incremental",
+        {"seq": 1, "used": used, "committed_s": 1.0},
+    ) in events
 
 
 # ── backend-shift toast (#27) ───────────────────────────────────────────────

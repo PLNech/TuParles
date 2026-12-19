@@ -1,5 +1,10 @@
 import subprocess
+import sys
+from contextlib import nullcontext
+from types import SimpleNamespace
 from typing import ClassVar
+
+import pytest
 
 from tuparles import delivery, locale_env
 from tuparles.delivery import (
@@ -17,6 +22,13 @@ from tuparles.delivery import (
     capture_focus_class,
     resolve_newline_mode,
 )
+
+
+@pytest.fixture(autouse=True)
+def _isolate_macos_pasteboard(monkeypatch):
+    # A worker test can set the Mac backend even when running on a real Mac.
+    # Any test that exercises the native write must install a fake AppKit.
+    monkeypatch.setitem(sys.modules, "AppKit", SimpleNamespace())
 
 
 class TestNewlineMode:
@@ -369,7 +381,7 @@ class TestYdotoolArgv:
 
 
 class TestMacosDelivery:
-    def test_clipboard_uses_pbcopy(self, monkeypatch):
+    def test_clipboard_uses_pbcopy_without_appkit(self, monkeypatch):
         calls = []
         monkeypatch.setitem(delivery._SESSION, "macos", True)
         monkeypatch.setitem(delivery._SESSION, "wayland", False)
@@ -382,10 +394,123 @@ class TestMacosDelivery:
         delivery.to_clipboard("bonjour")
         assert calls == [["pbcopy"]]
 
+    @staticmethod
+    def _fake_pasteboard(monkeypatch, outcome):
+        steps = []
+
+        def set_string(text, kind):
+            steps.append(("write", text, kind))
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        board = SimpleNamespace(
+            clearContents=lambda: steps.append("clear"), setString_forType_=set_string
+        )
+        monkeypatch.setitem(
+            sys.modules,
+            "AppKit",
+            SimpleNamespace(
+                NSPasteboard=SimpleNamespace(generalPasteboard=lambda: board),
+                NSPasteboardTypeString="public.utf8-plain-text",
+            ),
+        )
+        monkeypatch.setitem(
+            sys.modules, "objc", SimpleNamespace(autorelease_pool=nullcontext)
+        )
+        monkeypatch.setitem(delivery._SESSION, "macos", True)
+        monkeypatch.setitem(delivery._SESSION, "wayland", False)
+        return steps
+
+    def test_native_clipboard_writes_unicode_without_spawning_pbcopy(self, monkeypatch):
+        steps = self._fake_pasteboard(monkeypatch, True)
+        monkeypatch.setattr(
+            delivery.subprocess,
+            "run",
+            lambda *_a, **_kw: pytest.fail("unexpected subprocess"),
+        )
+
+        text = "à même, plutôt — 東京 🎯"
+        delivery.to_clipboard(text)
+
+        assert steps == ["clear", ("write", text, "public.utf8-plain-text")]
+
+    @pytest.mark.parametrize("outcome", [False, RuntimeError("write unavailable")])
+    def test_native_clipboard_failure_falls_back_to_checked_utf8_pbcopy(
+        self, monkeypatch, outcome
+    ):
+        steps = self._fake_pasteboard(monkeypatch, outcome)
+
+        def pbcopy(argv, *, input, check, timeout, env):
+            assert argv == ["pbcopy"]
+            assert check is True and timeout > 0
+            assert locale_env.is_utf8_locale(locale_env.effective_locale(env))
+            steps.append(("pbcopy", input))
+
+        monkeypatch.setattr(delivery.subprocess, "run", pbcopy)
+        text = "à même, plutôt — 東京 🎯"
+        delivery.to_clipboard(text)
+
+        assert steps == [
+            "clear",
+            ("write", text, "public.utf8-plain-text"),
+            ("pbcopy", text.encode("utf-8")),
+        ]
+
+    @pytest.mark.parametrize(
+        ("clipboard_end", "expected"),
+        [(22.4, "slow: clipboard 1400.0ms"), (21.05, "timing: clipboard 50.0ms")],
+    )
+    def test_logs_write_and_injection_for_long_mac_takes(
+        self, monkeypatch, capsys, clipboard_end, expected
+    ):
+        self._fake_pasteboard(monkeypatch, True)
+        monkeypatch.setattr(delivery.settings, "get", lambda _: False)
+        ticks = iter([20.0, 21.0, clipboard_end, clipboard_end + 0.125])
+        monkeypatch.setattr(
+            delivery, "time", SimpleNamespace(monotonic=lambda: next(ticks))
+        )
+        monkeypatch.setattr(delivery, "_type_into_focus", lambda *_a, **_kw: None)
+        text = "Contenu de la dictée " * 20
+        delivery.deliver(text, seq=42)
+
+        output = capsys.readouterr().out
+        assert f"#42 macos {expected}, focus-injection 125.0ms" in output
+        assert f"({len(text)} chars)" in output
+        assert "Contenu de la dictée" not in output
+
+    def test_clipboard_failure_raises_without_injecting_and_logs_write(
+        self, monkeypatch, capsys
+    ):
+        self._fake_pasteboard(monkeypatch, False)
+        monkeypatch.setattr(delivery.settings, "get", lambda _: False)
+        ticks = iter([20.0, 21.0, 23.0])
+        monkeypatch.setattr(
+            delivery, "time", SimpleNamespace(monotonic=lambda: next(ticks))
+        )
+        monkeypatch.setattr(
+            delivery,
+            "_type_into_focus",
+            lambda *_a, **_kw: pytest.fail("unexpected injection"),
+        )
+
+        def pbcopy(argv, **_kw):
+            raise subprocess.CalledProcessError(1, argv)
+
+        monkeypatch.setattr(delivery.subprocess, "run", pbcopy)
+        with pytest.raises(subprocess.CalledProcessError):
+            delivery.deliver("dictée", seq=43)
+
+        assert (
+            "#43 macos slow: clipboard 2000.0ms, focus-injection skipped"
+            in capsys.readouterr().out
+        )
+
     def test_paste_is_cmd_v_never_xdotool(self, monkeypatch):
         calls = []
         monkeypatch.setitem(delivery._SESSION, "macos", True)
         monkeypatch.setitem(delivery._SESSION, "wayland", False)
+        monkeypatch.setattr(delivery, "_macos_native_paste", lambda _: False)
         monkeypatch.setattr(
             delivery.subprocess,
             "run",
@@ -393,15 +518,17 @@ class TestMacosDelivery:
             or subprocess.CompletedProcess(argv, 0),
         )
         delivery._type_into_focus("juste un essai")
-        assert calls == [["osascript", "-e", delivery._MACOS_PASTE]]
+        assert len(calls) == 1 and calls[0][:2] == ["osascript", "-e"]
         # One tap: the key goes down and up in the same tell, so key repeat
         # cannot insert the paste a second time.
-        assert "key down" in delivery._MACOS_PASTE and "key up" in delivery._MACOS_PASTE
+        assert calls[0][2].count('key down "v"') == 1
+        assert 'key up "v"' in calls[0][2]
         assert not any(c[:1] == ["xdotool"] for c in calls)
 
     def test_paste_failure_leaves_text_and_does_not_raise(self, monkeypatch):
         monkeypatch.setitem(delivery._SESSION, "macos", True)
         monkeypatch.setitem(delivery._SESSION, "wayland", False)
+        monkeypatch.setattr(delivery, "_macos_native_paste", lambda _: False)
 
         def boom(argv, *a, **kw):
             raise subprocess.TimeoutExpired(argv, 10)
@@ -675,18 +802,120 @@ class TestMacOriginPaste:
         assert t.pid == "4242" and t.window_id == ""
 
     def test_paste_activates_the_origin_pid(self, monkeypatch):
-        activated = []
-        monkeypatch.setitem(delivery._SESSION, "macos", True)
-        monkeypatch.setattr(
-            delivery, "activate_pid", lambda pid: activated.append(pid) or True
-        )
+        scripts = []
+        monkeypatch.setattr(delivery, "_macos_native_paste", lambda _: False)
         monkeypatch.setattr(
             delivery.subprocess,
             "run",
-            lambda *a, **k: subprocess.CompletedProcess([], 0),
+            lambda argv, **_: scripts.append(argv[2])
+            or subprocess.CompletedProcess(argv, 0),
         )
         delivery._macos_paste(pid="4242")
+        (script,) = scripts
+        assert "unix id is 4242" in script
+        assert (
+            script.index("set frontmost of targetApp to true")
+            < script.index("if frontPID is not 4242 then error")
+            < script.index("key down command")
+        )
+
+    def test_native_paste_posts_one_tap_without_refocusing_active_app(
+        self, monkeypatch
+    ):
+        posts = self._quartz(monkeypatch)
+        monkeypatch.setattr(delivery, "_macos_native_front_pid", lambda: "4242")
+        monkeypatch.setattr(delivery, "_macos_native_activate", self._unexpected)
+        monkeypatch.setattr(delivery.subprocess, "run", self._unexpected)
+        delivery._macos_paste(pid="4242")
+        assert posts == [(4242, [9, True, 128]), (4242, [9, False, 0])]
+
+    def test_native_paste_activates_and_confirms_origin(self, monkeypatch):
+        posts = self._quartz(monkeypatch)
+        focus = iter(["3", "4242"])
+        activated = []
+        monkeypatch.setattr(delivery, "_macos_native_front_pid", lambda: next(focus))
+        monkeypatch.setattr(
+            delivery,
+            "_macos_native_activate",
+            lambda pid: activated.append(pid) or True,
+        )
+        monkeypatch.setattr(delivery.subprocess, "run", self._unexpected)
+        delivery._macos_paste(pid="4242")
         assert activated == ["4242"]
+        assert posts == [(4242, [9, True, 128]), (4242, [9, False, 0])]
+
+    def test_unconfirmed_origin_does_not_dispatch_native_paste(self, monkeypatch):
+        posts = self._quartz(monkeypatch)
+        focus = iter(["3", "11"])
+        monkeypatch.setattr(delivery, "_macos_native_front_pid", lambda: next(focus))
+        monkeypatch.setattr(delivery, "_macos_native_activate", lambda _: True)
+        assert delivery._macos_native_paste("4242") is False
+        assert posts == []
+
+    def test_denied_quartz_uses_guarded_system_events(self, monkeypatch):
+        posts = self._quartz(monkeypatch, permitted=False)
+        monkeypatch.setattr(delivery, "_macos_native_activate", self._unexpected)
+        calls = []
+        monkeypatch.setattr(
+            delivery.subprocess, "run", lambda argv, **_: calls.append(argv)
+        )
+        delivery._macos_paste(pid="4242")
+        assert posts == []
+        assert calls == [["osascript", "-e", delivery._macos_paste_script("4242")]]
+
+    def test_dispatch_error_releases_key_without_retrying(self, monkeypatch, capsys):
+        posts = []
+
+        def post(pid, event):
+            posts.append((pid, event))
+            if event[1]:
+                raise RuntimeError("could not post event")
+
+        self._quartz(monkeypatch, post=post)
+        monkeypatch.setattr(delivery, "_macos_native_front_pid", lambda: "4242")
+        monkeypatch.setattr(delivery.subprocess, "run", self._unexpected)
+        delivery._macos_paste(pid="4242")
+        assert posts == [(4242, [9, True, 128]), (4242, [9, False, 0])]
+        assert "transcript au presse-papiers" in capsys.readouterr().out
+
+    def test_self_target_follows_focus(self, monkeypatch):
+        posts = self._quartz(monkeypatch)
+        monkeypatch.setattr(delivery.os, "getpid", lambda: 10)
+        monkeypatch.setattr(delivery, "_macos_native_front_pid", lambda: "4242")
+        monkeypatch.setattr(delivery, "_macos_native_activate", self._unexpected)
+        monkeypatch.setattr(delivery.subprocess, "run", self._unexpected)
+        delivery._macos_paste(pid="10")
+        assert posts == [(4242, [9, True, 128]), (4242, [9, False, 0])]
+
+    def test_focus_setting_uses_current_app(self, monkeypatch):
+        monkeypatch.setitem(delivery._SESSION, "macos", True)
+        monkeypatch.setitem(delivery._SESSION, "wayland", False)
+        monkeypatch.setattr(delivery.settings, "get", lambda _: "focus")
+        destinations = []
+        monkeypatch.setattr(
+            delivery,
+            "_macos_native_paste",
+            lambda pid: destinations.append(pid) or True,
+        )
+        delivery._type_into_focus("dictée", delivery.DeliveryTarget(pid="4242"))
+        assert destinations == [""]
+
+    @staticmethod
+    def _unexpected(*args, **kwargs):
+        raise AssertionError(f"Unexpected call: {args}, {kwargs}")
+
+    @staticmethod
+    def _quartz(monkeypatch, permitted=True, post=None):
+        posts = []
+        quartz = SimpleNamespace(
+            CGPreflightPostEventAccess=lambda: permitted,
+            CGEventCreateKeyboardEvent=lambda _, key, down: [key, down],
+            CGEventSetFlags=lambda event, flags: event.append(flags),
+            CGEventPostToPid=post or (lambda pid, event: posts.append((pid, event))),
+            kCGEventFlagMaskCommand=128,
+        )
+        monkeypatch.setitem(sys.modules, "Quartz", quartz)
+        return posts
 
 
 class TestOriginFocus:
@@ -964,8 +1193,6 @@ class TestClipboardRestore:
 
         monkeypatch.setattr(delivery, "to_clipboard", boom)
         monkeypatch.setattr(delivery, "_type_into_focus", lambda *a, **k: None)
-        import pytest
-
         with pytest.raises(subprocess.CalledProcessError):
             delivery.deliver("dictée", "code")
 

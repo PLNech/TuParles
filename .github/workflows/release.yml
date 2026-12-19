@@ -12,12 +12,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
 
       # A tag is a promise: vX.Y.Z must equal VERSION, every pyproject, the
       # lock's path entries, and the CHANGELOG's top header. Refuse to publish
       # a release whose code says otherwise (scripts/version.py check --tag).
       - name: Version must match the tag and the CHANGELOG
         run: python3 scripts/version.py check --tag "$GITHUB_REF_NAME"
+
+      - name: Check incremental benchmark metrics without Metal
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          python3 -m pip install numpy pytest
+          python3 -m pytest -q -o addopts= tests/test_incremental.py tests/test_incremental_guards.py tests/test_bench_incremental.py
+          python3 scripts/bench_incremental.py --self-test
 
       # Publish the CURATED CHANGELOG section as the release notes, not GitHub's
       # commit-list auto-notes — so a release reads like the documentary the team

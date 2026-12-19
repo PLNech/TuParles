@@ -3,6 +3,12 @@ showed we must PROBE tool capabilities, not assume them. These pin the probe and
 the documented fallback chains against fabricated environments — no real tools
 touched, every box simulated by injecting `run` + `present`."""
 
+import sys
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+import pytest
+
 from tuparles import capability
 
 
@@ -101,6 +107,96 @@ class TestWaylandChains:
             caps.chain("window_activate").resolved
             == caps.chain("window_activate").fallback
         )
+
+
+class TestMacOSChains:
+    @staticmethod
+    def _probe(
+        monkeypatch,
+        *,
+        pasteboard=True,
+        quartz=True,
+        permitted=True,
+        cli_tools=("pbcopy", "osascript"),
+    ):
+        monkeypatch.setattr(capability, "IS_MACOS", True)
+        monkeypatch.setattr(capability, "IS_WAYLAND", False)
+
+        def unexpected(*_args, **_kwargs):
+            pytest.fail("a diagnostic probe must not read or change the desktop")
+
+        appkit = SimpleNamespace(
+            NSWorkspace=SimpleNamespace(
+                sharedWorkspace=unexpected, frontmostApplication=unexpected
+            ),
+            NSApplicationActivateIgnoringOtherApps=2,
+            NSRunningApplication=SimpleNamespace(
+                runningApplicationWithProcessIdentifier_=unexpected,
+                activateWithOptions_=unexpected,
+            ),
+        )
+        if pasteboard:
+            appkit.NSPasteboard = SimpleNamespace(
+                generalPasteboard=unexpected,
+                clearContents=unexpected,
+                setString_forType_=unexpected,
+            )
+            appkit.NSPasteboardTypeString = "public.utf8-plain-text"
+        monkeypatch.setitem(sys.modules, "AppKit", appkit)
+        monkeypatch.setitem(
+            sys.modules, "objc", SimpleNamespace(autorelease_pool=nullcontext)
+        )
+        monkeypatch.setitem(
+            sys.modules,
+            "Quartz",
+            SimpleNamespace(
+                CGEventCreateKeyboardEvent=unexpected,
+                CGEventPostToPid=unexpected,
+                CGEventSetFlags=unexpected,
+                CGPreflightPostEventAccess=lambda: permitted,
+                CGRequestPostEventAccess=unexpected,
+                kCGEventFlagMaskCommand=128,
+            )
+            if quartz
+            else None,
+        )
+        run, present = _env(set(cli_tools))
+        return capability.probe(run=run, present=present)
+
+    def test_prefers_native_paste_and_pid_activation_when_authorized(self, monkeypatch):
+        caps = self._probe(monkeypatch)
+        assert caps.display_server == "macos"
+        assert "paste=NSPasteboard+Quartz" in caps.report()
+        assert "activate=NSRunningApplication-pid" in caps.report()
+        assert "target=NSWorkspace-app-pid" in caps.report()
+        assert "event posting authorized" in caps.report(verbose=True)
+
+    def test_keeps_native_clipboard_when_quartz_permission_is_denied(self, monkeypatch):
+        caps = self._probe(monkeypatch, permitted=False)
+        assert caps.chain("paste").resolved == "NSPasteboard+osascript"
+        assert caps.chain("window_activate").resolved == "osascript-pid"
+        assert caps.tools["Quartz"].present
+        assert "event posting not authorized" in caps.report(verbose=True)
+        assert "System Events permissions unverified" in caps.report(verbose=True)
+
+    def test_pbcopy_can_use_quartz_when_native_pasteboard_is_missing(self, monkeypatch):
+        caps = self._probe(monkeypatch, pasteboard=False)
+        assert caps.chain("paste").resolved == "pbcopy+Quartz"
+
+    def test_os_tools_when_native_pasteboard_and_quartz_are_missing(self, monkeypatch):
+        caps = self._probe(monkeypatch, quartz=False, pasteboard=False)
+        assert caps.chain("paste").resolved == "pbcopy+osascript"
+        assert not caps.tools["Quartz"].present
+
+    def test_native_clipboard_remains_usable_for_manual_paste(self, monkeypatch):
+        caps = self._probe(monkeypatch, permitted=False, cli_tools=("xclip",))
+        assert caps.chain("paste").resolved == "clipboard, manual paste"
+        assert (
+            caps.chain("window_activate").resolved
+            == "origin app activation unavailable"
+        )
+        assert not caps.clipboard_types_probeable
+        assert "TUPARLES_ALLOW_TYPE_FALLBACK" not in caps.report()
 
 
 class TestVersionSanitizing:

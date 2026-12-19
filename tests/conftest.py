@@ -20,6 +20,8 @@ from tuparles import power
 @pytest.fixture(autouse=True)
 def _isolate_user_state(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    # Daemon tests also emit local usage events alongside dictation history.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     # theme.py writes its recoloured QSS icons here; keep them out of the real one.
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     # The same lesson for the power source: `battery_aware` is on by default, so

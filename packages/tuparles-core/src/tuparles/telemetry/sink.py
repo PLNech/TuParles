@@ -23,22 +23,31 @@ CREATE TABLE IF NOT EXISTS events (
 """
 
 
-def _conn() -> sqlite3.Connection:
+def _conn(*, timeout: float = 5.0) -> sqlite3.Connection:
     path = db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.execute(_SCHEMA)
+    conn = sqlite3.connect(path, timeout=timeout)
+    try:
+        conn.execute(_SCHEMA)
+    except sqlite3.Error:
+        conn.close()
+        raise
     return conn
 
 
 def write(name: str, attrs: dict) -> None:
     """Append one event. attrs is JSON-serialised; keep it small and flat."""
     ts = datetime.now().astimezone().isoformat(timespec="seconds")
-    with closing(_conn()) as conn, conn:
-        conn.execute(
-            "INSERT INTO events (ts, name, attrs) VALUES (?, ?, ?)",
-            (ts, name, json.dumps(attrs, ensure_ascii=False)),
-        )
+    # This runs inline during recording, syntax expansion and quiet-take
+    # recovery. A busy or read-only history DB must never stall or abort them.
+    try:
+        with closing(_conn(timeout=0.0)) as conn, conn:
+            conn.execute(
+                "INSERT INTO events (ts, name, attrs) VALUES (?, ?, ?)",
+                (ts, name, json.dumps(attrs, ensure_ascii=False)),
+            )
+    except (OSError, sqlite3.Error):
+        return  # Usage counts are best effort. Never retry on the dictation path.
 
 
 def read(

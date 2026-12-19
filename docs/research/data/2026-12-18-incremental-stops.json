@@ -1,0 +1,134 @@
+[
+  {
+    "phrases": 10,
+    "audio_s": 29.771,
+    "phase_s": 0.771,
+    "busy_s": 0.0763,
+    "trim_s": 0.001,
+    "final_and_format_s": 0.1704,
+    "pre_delivery_estimate_s": 0.2914,
+    "wer": 0.0435,
+    "used": true
+  },
+  {
+    "phrases": 13,
+    "audio_s": 39.648,
+    "phase_s": 0.648,
+    "busy_s": 0,
+    "trim_s": 0.0013,
+    "final_and_format_s": 0.1727,
+    "pre_delivery_estimate_s": 0.2939,
+    "wer": 0.0444,
+    "used": true
+  },
+  {
+    "phrases": 16,
+    "audio_s": 47.272,
+    "phase_s": 0.272,
+    "busy_s": 0.1395,
+    "trim_s": 0.0015,
+    "final_and_format_s": 0.3011,
+    "pre_delivery_estimate_s": 0.4406,
+    "wer": 0.037,
+    "used": true
+  },
+  {
+    "phrases": 19,
+    "audio_s": 56.266,
+    "phase_s": 0.266,
+    "busy_s": 0,
+    "trim_s": 0.002,
+    "final_and_format_s": 0.1904,
+    "pre_delivery_estimate_s": 0.3124,
+    "wer": 0.0308,
+    "used": true
+  },
+  {
+    "phrases": 22,
+    "audio_s": 67.071,
+    "phase_s": 0.071,
+    "busy_s": 0.1718,
+    "trim_s": 0.002,
+    "final_and_format_s": 0.1984,
+    "pre_delivery_estimate_s": 0.3702,
+    "wer": 0.0312,
+    "used": true
+  },
+  {
+    "phrases": 25,
+    "audio_s": 80.408,
+    "phase_s": 0.408,
+    "busy_s": 0,
+    "trim_s": 0.0026,
+    "final_and_format_s": 0.1842,
+    "pre_delivery_estimate_s": 0.3068,
+    "wer": 0.0211,
+    "used": true
+  },
+  {
+    "phrases": 28,
+    "audio_s": 92.351,
+    "phase_s": 0.351,
+    "busy_s": 0,
+    "trim_s": 0.0024,
+    "final_and_format_s": 0.1844,
+    "pre_delivery_estimate_s": 0.3069,
+    "wer": 0.0318,
+    "used": true
+  },
+  {
+    "phrases": 31,
+    "audio_s": 104.828,
+    "phase_s": 0.828,
+    "busy_s": 0,
+    "trim_s": 0.0027,
+    "final_and_format_s": 0.1802,
+    "pre_delivery_estimate_s": 0.303,
+    "wer": 0.0199,
+    "used": true
+  },
+  {
+    "phrases": 34,
+    "audio_s": 115.134,
+    "phase_s": 0.134,
+    "busy_s": 0.0919,
+    "trim_s": 0.0032,
+    "final_and_format_s": 0.1822,
+    "pre_delivery_estimate_s": 0.3054,
+    "wer": 0.0179,
+    "used": true
+  },
+  {
+    "phrases": 37,
+    "audio_s": 126.624,
+    "phase_s": 0.624,
+    "busy_s": 0,
+    "trim_s": 0.0031,
+    "final_and_format_s": 0.1808,
+    "pre_delivery_estimate_s": 0.304,
+    "wer": 0.0162,
+    "used": true
+  },
+  {
+    "phrases": 39,
+    "audio_s": 134.187,
+    "phase_s": 0.187,
+    "busy_s": 0.043,
+    "trim_s": 0.0034,
+    "final_and_format_s": 0.1836,
+    "pre_delivery_estimate_s": 0.307,
+    "wer": 0.0152,
+    "used": true
+  },
+  {
+    "phrases": 40,
+    "audio_s": 137.708,
+    "phase_s": 0.708,
+    "busy_s": 0,
+    "trim_s": 0.0033,
+    "final_and_format_s": 0.1858,
+    "pre_delivery_estimate_s": 0.3091,
+    "wer": 0.0147,
+    "used": true
+  }
+]

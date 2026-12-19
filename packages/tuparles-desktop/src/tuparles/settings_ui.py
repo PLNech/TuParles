@@ -56,6 +56,7 @@ from tuparles import (
     theme,
 )
 from tuparles.audio import list_mics
+from tuparles.config import IS_MACOS
 from tuparles.languages import LANGUAGES
 
 _NAV_WIDTH = 196
@@ -749,6 +750,19 @@ class SettingsDialog(QDialog):
         self._cpu_partials.setChecked(bool(settings.get("cpu_partials_enabled")))
         layout.addWidget(self._cpu_partials)
 
+        self._incremental_mlx = None
+        if IS_MACOS:
+            self._incremental_mlx = QCheckBox(
+                "Décodage incrémental sur Mac (expérimental)"
+            )
+            self._incremental_mlx.setToolTip(
+                "Avec le moteur MLX, décode séparément certains passages "
+                "délimités par des pauses, avec les mêmes réglages que la "
+                "transcription finale, pour gagner du temps à l’arrêt."
+            )
+            self._incremental_mlx.setChecked(bool(settings.get("incremental_mlx")))
+            layout.addWidget(self._incremental_mlx)
+
         self._backend_toast = QCheckBox("Prévenir au passage GPU → CPU")
         self._backend_toast.setToolTip(
             "Si le GPU lâche en cours de session, une note te le dit une fois "
@@ -924,6 +938,8 @@ class SettingsDialog(QDialog):
         settings.put("prefer_cpu", self._prefer_cpu.isChecked())
         settings.put("battery_aware", self._battery_aware.isChecked())
         settings.put("cpu_partials_enabled", self._cpu_partials.isChecked())
+        if self._incremental_mlx is not None:
+            settings.put("incremental_mlx", self._incremental_mlx.isChecked())
         settings.put("backend_toast", self._backend_toast.isChecked())
         settings.put("trim_silence", self._trim_silence.isChecked())
         settings.put("quiet_rescue", self._quiet_rescue.isChecked())

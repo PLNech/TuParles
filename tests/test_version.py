@@ -32,8 +32,31 @@ def test_every_surface_agrees():
     assert version_script.check_all() == []
 
 
-def test_release_tag_checks_out():
+def test_checkout_tag_gate_matches_changelog_state():
     current = version_script.read_version()
+    header = version_script._top_changelog_header()
+    errors = version_script.check_all(tag=f"v{current}")
+    if header.startswith("## Unreleased"):
+        assert any("top CHANGELOG section" in error for error in errors)
+    else:
+        assert header.startswith(f"## {current}")
+        assert errors == []
+
+
+def test_cut_unreleased_header_makes_tag_valid(tmp_path, monkeypatch):
+    current = version_script.read_version()
+    source = version_script.CHANGELOG.read_text(encoding="utf-8")
+    top = version_script._top_changelog_header()
+    if not top.startswith("## Unreleased"):
+        source = source.replace(top, "## Unreleased — dictation latency", 1)
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(version_script, "CHANGELOG", changelog)
+
+    uncut = version_script.check_all(tag=f"v{current}")
+    assert any("top CHANGELOG section" in error for error in uncut)
+    version_script._cut_changelog(current)
+    assert version_script._top_changelog_header().startswith(f"## {current} — ")
     assert version_script.check_all(tag=f"v{current}") == []
 
 

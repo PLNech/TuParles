@@ -170,6 +170,7 @@ class Recorder:
     def __init__(self) -> None:
         self._stream: sd.InputStream | None = None
         self._chunks: list[np.ndarray] = []
+        self._sample_count = 0
         self._lock = threading.Lock()
         self.level: float = 0.0  # rolling RMS in [0, 1], for the waveform UI
 
@@ -180,21 +181,28 @@ class Recorder:
     def start(self) -> None:
         if self._stream is not None:
             return
-        self._chunks = []
+        with self._lock:
+            self._chunks = []
+            self._sample_count = 0
         device, env = self._resolve_input_device()
         try:
-            self._stream = self._open(device, env)
-            self._stream.start()
+            self._start_stream(device, env)
         except Exception:
             # Chosen mic gone (Bluetooth dropped between takes?) — rescan and
             # retry on the system default so a take never dies on a missing
             # device. None = PortAudio default.
-            if self._stream is not None:
-                self._stream.close()
             _refresh_portaudio()
-            self._stream = self._open(None)
-            self._stream.start()
+            self._start_stream(None)
             print("micro choisi indisponible, micro par défaut")
+
+    def _start_stream(self, device, env: dict | None = None) -> None:
+        stream = self._open(device, env)
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        self._stream = stream
 
     def _open(self, device, env: dict | None = None):
         with _env_overrides(env):
@@ -232,6 +240,7 @@ class Recorder:
     def _on_block(self, indata: np.ndarray, frames, time_info, status) -> None:
         with self._lock:
             self._chunks.append(indata.copy())
+            self._sample_count += indata.size
         # Perceptual mapping (see config): gate out silence, scale to a
         # speech-typical peak, gamma-lift so quiet/mid speech still moves bars.
         rms = float(np.sqrt(np.mean(indata.astype(np.float32) ** 2)))
@@ -241,7 +250,13 @@ class Recorder:
         self.level = min(1.0, norm**LEVEL_GAMMA)
 
     def snapshot(self, max_samples: int | None = None) -> np.ndarray:
-        """Copy the capture, optionally limited to its latest mono samples.
+        """Copy the capture, optionally limited to its latest mono samples."""
+        return self.snapshot_with_offset(max_samples)[0]
+
+    def snapshot_with_offset(
+        self, max_samples: int | None = None
+    ) -> tuple[np.ndarray, int]:
+        """Copy the capture and return its start position in the raw take.
 
         Only references to the callback-owned chunks are gathered under the
         lock. The potentially expensive concatenation happens after the
@@ -251,11 +266,12 @@ class Recorder:
         """
         if max_samples is not None and max_samples < 0:
             raise ValueError("max_samples must be non-negative")
-        if max_samples == 0:
-            return np.zeros(0, dtype=np.int16)
         with self._lock:
+            total = self._sample_count
+            if max_samples == 0:
+                return np.zeros(0, dtype=np.int16), total
             if not self._chunks:
-                return np.zeros(0, dtype=np.int16)
+                return np.zeros(0, dtype=np.int16), 0
             if max_samples is None:
                 chunks = self._chunks.copy()
             else:
@@ -268,7 +284,9 @@ class Recorder:
                         break
                 chunks.reverse()
         audio = np.concatenate(chunks).reshape(-1)
-        return audio if max_samples is None else audio[-max_samples:]
+        if max_samples is not None:
+            audio = audio[-max_samples:]
+        return audio, total - audio.size
 
     def stop(self) -> np.ndarray:
         """Stop capture and return the whole take as int16 mono.
@@ -295,6 +313,7 @@ class Recorder:
                 else np.zeros(0, dtype=np.int16)
             )
             self._chunks = []
+            self._sample_count = 0
         t_concat = time.monotonic()
         if t_concat - t0 > 0.5:  # a normal stop is ~milliseconds; this is a stall
             print(

@@ -91,7 +91,7 @@ class Chain:
 
 @dataclass(frozen=True)
 class Capabilities:
-    display_server: str  # "wayland" | "x11"
+    display_server: str  # "macos" | "wayland" | "x11"
     tools: dict[str, Tool]
     chains: tuple[Chain, ...]
 
@@ -103,7 +103,9 @@ class Capabilities:
         """Whether clipboard *type* detection works here — the guard #28's
         restore needs to avoid clobbering a non-text payload. Wayland reads types
         via `wl-paste --list-types`; X11 needs `xclip -t TARGETS` (xsel can't list
-        them). Absent → restore safely declines rather than guess."""
+        them). macOS delivery does not currently probe types for restore."""
+        if self.display_server == "macos":
+            return False
         if self.display_server == "wayland":
             return self.tools["wl-paste"].present
         return self.tools["xclip"].present
@@ -116,7 +118,9 @@ class Capabilities:
         for c in self.chains:
             if c.resolved == c.fallback:
                 out.append(f"{c.op}: no usable tool → {c.fallback}")
-        if not self.clipboard_types_probeable:
+        if self.display_server == "macos":
+            out.append("clipboard restore unavailable on macOS")
+        elif not self.clipboard_types_probeable:
             out.append("clipboard restore limited (no type-probe tool)")
         return out
 
@@ -192,6 +196,87 @@ def _simple_tool(
     return Tool(name, present=True, version=_version([name, version_arg], run))
 
 
+def _macos_native_tools() -> tuple[dict[str, Tool], bool]:
+    """Check native symbols and current posting permission without using the desktop."""
+    try:
+        from AppKit import NSPasteboard, NSPasteboardTypeString
+        from objc import autorelease_pool
+
+        pasteboard = bool(NSPasteboardTypeString) and all(
+            callable(api)
+            for api in (
+                NSPasteboard.generalPasteboard,
+                NSPasteboard.clearContents,
+                NSPasteboard.setString_forType_,
+                autorelease_pool,
+            )
+        )
+    except Exception:
+        pasteboard = False
+    try:
+        from AppKit import NSWorkspace
+
+        workspace = callable(NSWorkspace.sharedWorkspace) and callable(
+            NSWorkspace.frontmostApplication
+        )
+    except Exception:
+        workspace = False
+    try:
+        from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication
+
+        activation = bool(NSApplicationActivateIgnoringOtherApps) and all(
+            callable(api)
+            for api in (
+                NSRunningApplication.runningApplicationWithProcessIdentifier_,
+                NSRunningApplication.activateWithOptions_,
+            )
+        )
+    except Exception:
+        activation = False
+
+    quartz = permitted = False
+    quartz_note = "event posting API unavailable"
+    try:
+        from Quartz import (
+            CGEventCreateKeyboardEvent,
+            CGEventPostToPid,
+            CGEventSetFlags,
+            CGPreflightPostEventAccess,
+            kCGEventFlagMaskCommand,
+        )
+
+        quartz = bool(kCGEventFlagMaskCommand) and all(
+            callable(api)
+            for api in (
+                CGEventCreateKeyboardEvent,
+                CGEventPostToPid,
+                CGEventSetFlags,
+                CGPreflightPostEventAccess,
+            )
+        )
+        if quartz:
+            quartz_note = "event posting authorization unknown"
+            permitted = bool(CGPreflightPostEventAccess())
+            quartz_note = (
+                "event posting authorized"
+                if permitted
+                else "event posting not authorized"
+            )
+    except Exception:
+        pass
+
+    return {
+        "NSPasteboard": Tool(
+            "NSPasteboard", pasteboard, note="general pasteboard Unicode text"
+        ),
+        "NSWorkspace": Tool("NSWorkspace", workspace, note="frontmost app PID"),
+        "NSRunningApplication": Tool(
+            "NSRunningApplication", activation, note="activate app by PID"
+        ),
+        "Quartz": Tool("Quartz", quartz, note=quartz_note),
+    }, permitted
+
+
 def probe(
     run: Runner = _run,
     present: Presence = _present,
@@ -232,15 +317,61 @@ def probe(
     paste_layers: tuple[Layer, ...]
     activate_layers: tuple[Layer, ...]
     if is_macos:
-        class_layers = (Layer("frontmost-app", False, "no window id on macOS"),)
-        paste_layers = (
+        native_tools, permitted = _macos_native_tools()
+        tools.update(native_tools)
+        osascript = tools["osascript"].present
+        tools["osascript"] = Tool(
+            "osascript",
+            osascript,
+            tools["osascript"].version,
+            "System Events permissions unverified" if osascript else "",
+        )
+        workspace = tools["NSWorkspace"].present
+        quartz = permitted and workspace
+        clipboard = (tools["NSPasteboard"], tools["pbcopy"])
+        class_layers = (
+            Layer("NSWorkspace-app-pid", workspace),
+            Layer("osascript-app-pid", osascript),
+        )
+        paste_layers = tuple(
+            Layer(f"{writer.name}+{sender}", writer.present and usable)
+            for writer in clipboard
+            for sender, usable in (("Quartz", quartz), ("osascript", osascript))
+        )
+        activate_layers = (
             Layer(
-                "pbcopy+osascript",
-                tools["pbcopy"].present and tools["osascript"].present,
-                "pasteboard + Cmd+V (needs Accessibility)",
+                "NSRunningApplication-pid",
+                quartz and tools["NSRunningApplication"].present,
+            ),
+            Layer("osascript-pid", osascript),
+        )
+        return Capabilities(
+            server,
+            tools,
+            (
+                Chain(
+                    "window_class",
+                    class_layers,
+                    fallback="unknown app: check live focus",
+                    short="target",
+                ),
+                Chain(
+                    "paste",
+                    paste_layers,
+                    fallback=(
+                        "clipboard, manual paste"
+                        if any(writer.present for writer in clipboard)
+                        else "clipboard unavailable"
+                    ),
+                ),
+                Chain(
+                    "window_activate",
+                    activate_layers,
+                    fallback="origin app activation unavailable",
+                    short="activate",
+                ),
             ),
         )
-        activate_layers = (Layer("no-refocus", False, "paste where focus is"),)
     elif is_wayland:
         class_layers = (
             Layer(

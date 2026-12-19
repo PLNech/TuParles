@@ -116,6 +116,8 @@ _DEFAULTS: dict[str, object] = {
     # can't load, the CPU bubble degrades to waveform-only.
     "cpu_partials_enabled": True,
     "cpu_partials_model": "base",
+    # Opt-in until the latency and quality impact is measured on real takes.
+    "incremental_mlx": False,
     # Leave the GPU alone (#137). Not a fallback — a *choice*: when someone else
     # wants the card (training a model, a game, a render), dictation should run
     # on CPU rather than compete for VRAM. Default off, because the GPU is the

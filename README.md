@@ -28,10 +28,12 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
 
 ## Features
 
-- **Live transcript** — while you speak, the bubble streams a ~1 Hz greedy
-  preview of the last few seconds; on stop, the whole take gets a full
-  beam decode. On a long take that final pass runs batched (VAD-chunked,
-  parallel on GPU): a 3-minute monologue lands in about a second. The live
+- **Live transcript** — while you speak, the bubble previews a rolling
+  audio window about once a second. By default the engine decodes the whole
+  take again on stop. NVIDIA uses batched beam search on speech chunks. Apple
+  Silicon uses MLX Whisper with a whole-take language vote and checks
+  individual segments when they could need repair. Long takes can take
+  several seconds to paste, especially when you switch languages. The live
   preview shows spoken punctuation, slashes and known mishears *as they'll
   land* ("slash impeccable" reads "/impeccable" while you speak), not the raw
   decoder words the final would then quietly fix.
@@ -72,14 +74,14 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   know which silicon is decoding (and a red flash for errors). That hue holds
   from first frame to last — while it decodes, a bright pulse sweeps across the
   bars ("I'm working"), and the take lands on a *brighter* flash of the **same**
-  colour (so green only ever means GPU). By default the bubble shows your **whole take**
+  colour (so green only ever means GPU). By default the bubble shows your **live preview**
   as a **ribbon** that grows *wide* along the bottom edge before it ever adds a
-  line (up to 2 lines, ≈76 px): the freshest words stay bright and right-anchored,
-  older text dims into a smaller history line above, and the beginning stays
-  visible — the whole overview without a tower planted over your code. Tune
+  line. The freshest words stay bright and right-anchored. Older preview
+  text wraps above them, up to a third of the screen by default. Tune
   « Largeur du bandeau » (0 = the discreet fixed pill), « Lignes du bandeau »
   and « Taille du texte » in *Réglages*, or switch to the one-line *minimal*
-  pill. The **tray glyph** sits still at rest (zero icon updates, so the
+  pill. Drag the bubble while recording or processing to move it for that
+  take. The **tray glyph** sits still at rest (zero icon updates, so the
   desktop shell never pays for it) and comes alive only during a take —
   livelier bars while recording, a travelling pulse while decoding, at 2 Hz, in
   the engine colour (toggle the animation off in *Réglages*). Optional soft **start tick**
@@ -87,7 +89,7 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   (past ~3 s) shows a quiet **`(Ns)` counter** so it reads as *working*, not
   frozen; and if a final is ever lost after a preview was shown, the bubble
   **never recants** — it holds the salvaged words in **amber** with a `Ctrl+V`
-  hint (it was copied) instead of red-flashing a failure. If the GPU drops to
+  hint (`Cmd+V` on Mac) because the preview was copied. If the GPU drops to
   CPU mid-session, a one-time note says so (the bars go green→blue anyway), and
   the **tray glyph stays a muted blue** the whole time you're on the CPU rung —
   even at rest — so a wedged GPU never hides behind a neutral idle icon.
@@ -190,7 +192,7 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
     ▼              └─────────────┘   partials: ~1 Hz greedy │ (GPU, persistent)   │
  waveform              │      │                            └─────────────────────┘
   bubble UI ◄──────────┘      ├─► punctuation → lexicon → repeat-collapse
-  (live transcript)           ├─► paste into focus (X11 xsel+xdotool · Wayland wl-copy+ydotool · macOS pbcopy+Cmd+V) + clipboard
+  (live transcript)           ├─► paste into focus (X11 xsel+xdotool · Wayland wl-copy+ydotool · macOS NSPasteboard+Cmd+V) + clipboard
                               └─► history + telemetry + usage events (SQLite)
 ```
 
@@ -203,11 +205,30 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
 - **Primary engine, Apple Silicon**: the same `large-v3-turbo` weights through
   [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper)
   on Metal (`poetry install --with mlx`). The chord there is **Right Option +
-  Right Command** (a built-in Mac keyboard has no right Control), and the take
-  pastes with Cmd+V. Accessibility permission is required for both the chord
-  and the paste. Spotlight finds it after `bash scripts/install_macos_app.sh`
+  Right Command** (a built-in Mac keyboard has no right Control). TuParles
+  writes to NSPasteboard and sends Cmd+V through Quartz when permitted.
+  The fallbacks are UTF-8 `pbcopy` and System Events. If TuParles cannot confirm the destination or send
+  the keystroke, the transcript stays on the clipboard. Accessibility
+  permission is required for the chord and automatic paste.
+  Spotlight finds it after `bash scripts/install_macos_app.sh`
   (writes `/Applications/TuParles.app`). See
   `docs/research/2026-10-28-mlx-apple-silicon.md`.
+  For timing, look for `stop_to_delivery` on a delivered take in
+  `~/Library/Logs/TuParles/daemon.log`. It runs from the stop toggle through
+  the paste attempt, including queue time. The matching `deliver:` entry
+  separates clipboard writing from key dispatch. The destination app may paint
+  later. See the [Mac benchmarks and hardware recommendations](docs/research/2026-12-18-dictation-latency.md).
+- **Experimental incremental decoding on Apple Silicon**: with the MLX
+  engine active, turn on *« Décodage incrémental sur Mac (expérimental) »*
+  in *Réglages › Décodage*. It takes effect on the next take and uses the
+  live MLX preview loop. No separate preview setting is needed. The engine
+  runs full-quality decodes of passages bounded by pauses while you speak, then
+  decodes the remaining audio when you stop. Short takes, takes without a
+  suitable pause, and takes whose audio or settings cannot be matched fall
+  back to a whole-take decode. So do takes that use context from the previous
+  dictation. Phrase boundaries can change the wording compared with a
+  whole-take decode. The option is off by default. See the
+  [method and measurements](docs/research/2026-12-18-incremental.md).
 - **CPU fallback**: used automatically when no GPU answers. Two rungs, chosen
   by what's installed:
   - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) via

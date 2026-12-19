@@ -1,8 +1,10 @@
 """Telemetry primitives: events persist locally, the opt-out is a hard gate,
 and the readout answers the discovery question."""
 
+import sqlite3
 import time
 import types
+from threading import Event
 
 import pytest
 
@@ -19,6 +21,20 @@ def _isolate(tmp_path, monkeypatch):
 
 
 class TestPrimitives:
+    def test_locked_history_cannot_block_dictation(self, tmp_path, monkeypatch):
+        _isolate(tmp_path, monkeypatch)
+        telemetry.event("before")
+        db = sqlite3.connect(history.db_path())
+        try:
+            db.execute("BEGIN EXCLUSIVE")
+            start = time.monotonic()
+            telemetry.event("busy")
+            assert time.monotonic() - start < 1.0  # SQLite normally waits 5s
+        finally:
+            db.close()
+        telemetry.event("after")
+        assert [row[1] for row in sink.read()] == ["after", "before"]
+
     def test_event_persists(self, tmp_path, monkeypatch):
         _isolate(tmp_path, monkeypatch)
         telemetry.event("command.fired", name="undo")
@@ -469,43 +485,45 @@ class TestDaemonEntryInstrumentation:
     def _controller(self, monkeypatch):
         monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
         monkeypatch.setattr("tuparles.daemon.IS_WAYLAND", False)
+        monkeypatch.setattr(
+            "tuparles.daemon.capture_target",
+            lambda: types.SimpleNamespace(wm_class=None, window_id=None),
+        )
         from PySide6.QtWidgets import QApplication
 
         from tuparles.daemon import Bridge, Controller
 
         QApplication.instance() or QApplication([])  # one app, offscreen
         return Controller(
-            engine=object(),  # no supports_partials → no partials thread
+            engine=object(),  # no supports_partials → no preview decode
             recorder=_Recorder(),
             bubble=_Bubble(),
             bridge=Bridge(),
         )
 
-    def _wait_entry_rows(self, monkeypatch):
-        # Arming is async since 75fe0e3 (the take starts before the mic
-        # opens): the entry event lands on the arm-capture thread. Poll —
-        # a synchronous read raced the thread and failed on fast boots.
-        monkeypatch.setattr(
-            "tuparles.daemon.capture_target",
-            lambda: types.SimpleNamespace(wm_class=None, window_id=None),
-        )
-        deadline = time.monotonic() + 2
-        rows = []
-        while time.monotonic() < deadline:
-            rows = sink.read(name="entry.dictation")
-            if rows:
-                return rows
-            time.sleep(0.02)
-        return rows
+    def _entry_rows(self, monkeypatch, source):
+        controller = self._controller(monkeypatch)
+        armed = Event()
+        arm_capture = controller._arm_capture
+
+        def arm_and_signal(*args):
+            try:
+                arm_capture(*args)
+            finally:
+                armed.set()
+
+        monkeypatch.setattr(controller, "_arm_capture", arm_and_signal)
+        getattr(controller, f"toggle_from_{source}")()
+        # A concurrent reader can contend with the best-effort event write.
+        assert armed.wait(3), "capture did not finish arming"
+        return sink.read(name="entry.dictation")
 
     def test_tray_entry_tagged(self, tmp_path, monkeypatch):
         _isolate(tmp_path, monkeypatch)
-        self._controller(monkeypatch).toggle_from_tray()
-        rows = self._wait_entry_rows(monkeypatch)
-        assert rows and rows[0][2] == {"source": "tray"}
+        rows = self._entry_rows(monkeypatch, "tray")
+        assert [row[2] for row in rows] == [{"source": "tray"}]
 
     def test_hotkey_entry_tagged(self, tmp_path, monkeypatch):
         _isolate(tmp_path, monkeypatch)
-        self._controller(monkeypatch).toggle_from_hotkey()
-        rows = self._wait_entry_rows(monkeypatch)
-        assert rows and rows[0][2] == {"source": "hotkey"}
+        rows = self._entry_rows(monkeypatch, "hotkey")
+        assert [row[2] for row in rows] == [{"source": "hotkey"}]

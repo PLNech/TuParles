@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — dictation latency
+
+- Added opt-in **incremental decoding on Apple Silicon** in *Réglages ›
+  Décodage*. MLX decodes passages between pauses while recording and finishes
+  the remaining audio on stop. Pause detection adapts to room noise and
+  checks for speech on both sides. It uses a whole-take decode when it cannot
+  safely reuse those passages or needs to confirm an edit command.
+  See the [method and measurements](docs/research/2026-12-18-incremental.md).
+- MLX skips redundant segment checks when the language vote is unmixed
+  and the model covers the selected languages. Preview and final decodes
+  each prepare their input once. CUDA gets fresh VAD options on every take.
+- The multiline ribbon now shows elapsed seconds and the recovery shortcut
+  (`Cmd+V` on Mac). Drag it while recording or processing to move it for that
+  take. Waveform repaints reuse the measured layout.
+- On Mac, paste uses NSPasteboard, native focus checks and a single Quartz
+  Cmd+V tap when permitted. The fallbacks are UTF-8 `pbcopy` and System Events.
+  If the destination cannot be confirmed, the transcript stays on the clipboard.
+  Timing logs separate the clipboard write from key dispatch.
+- Delivery logs include queue and total stop-to-delivery time. A busy or
+  read-only history database can drop a usage event without interrupting
+  dictation. See the [measurements](docs/research/2026-12-18-dictation-latency.md).
+
 ## 0.6.0 — 2026-12-07 · leanify and the encrypted corpus
 
 ### Added

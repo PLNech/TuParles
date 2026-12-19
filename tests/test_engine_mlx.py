@@ -97,7 +97,10 @@ def _install_detector(monkeypatch, readings):
         return None, dict(probs)
 
     model = types.SimpleNamespace(
-        dims=types.SimpleNamespace(n_mels=80), detect_language=detect_language
+        dims=types.SimpleNamespace(n_mels=80),
+        detect_language=detect_language,
+        is_multilingual=True,
+        num_languages=100,
     )
     module = types.SimpleNamespace(ModelHolder=types.SimpleNamespace(model=model))
     monkeypatch.setitem(sys.modules, "mlx_whisper.transcribe", module)
@@ -130,9 +133,43 @@ def test_final_returns_transcription(monkeypatch):
     assert "prise précédente" in last["initial_prompt"]
 
 
+def test_known_language_decode_uses_supplied_language_without_voting(monkeypatch):
+    fake = _FakeMlx(text="  bonjour fan out  ")
+    eng = _engine(monkeypatch, fake)
+    raw = np.zeros(16_000, dtype=np.int16)
+    prepared = []
+
+    def prepare(audio):
+        assert audio is raw
+        prepared.append(audio)
+        return audio.astype(np.float32)
+
+    monkeypatch.setattr(engine, "prepare_pcm", prepare)
+    monkeypatch.setattr(engine, "_vocab_prompt", lambda: "vocabulaire")
+    monkeypatch.setattr(eng, "_language", lambda *a, **k: pytest.fail("language vote"))
+    monkeypatch.setattr(
+        eng,
+        "_validate_and_correct_segments",
+        lambda *a: pytest.fail("segment validation"),
+    )
+
+    out = eng.decode_known_language(raw, "en")
+    assert len(prepared) == 1
+    assert len(fake.calls) == 2  # warmup and the one full-quality decode
+    assert fake.calls[-1]["language"] == "en"
+    assert fake.calls[-1]["word_timestamps"] is True
+    assert fake.calls[-1]["initial_prompt"] == "vocabulaire"
+    assert out.text == "bonjour fan out"
+    assert out.language == "en"
+    assert out.language_prob is None
+    assert out.words[1].start == pytest.approx(0.5)
+    assert out.words[1].probability == pytest.approx(0.4)
+
+
 def test_partial_skips_word_timestamps(monkeypatch):
     fake = _FakeMlx(text="en cours")
     eng = _engine(monkeypatch, fake)
+    monkeypatch.setattr(engine, "_vocab_prompt", lambda: None)
     assert eng.transcribe_partial(np.zeros(16_000, dtype=np.int16)) == "en cours"
     assert fake.calls[-1]["word_timestamps"] is False
     assert fake.calls[-1]["initial_prompt"] is None
@@ -143,6 +180,9 @@ def test_empty_audio_skips_the_model(monkeypatch):
     eng = _engine(monkeypatch, fake)
     before = len(fake.calls)
     assert eng.transcribe(np.zeros(0, dtype=np.int16)) == Transcription("")
+    assert eng.decode_known_language(
+        np.zeros(0, dtype=np.int16), "fr"
+    ) == Transcription("")
     assert eng.transcribe_partial(np.zeros(0, dtype=np.int16)) == ""
     assert len(fake.calls) == before
 
@@ -237,6 +277,34 @@ def test_partial_still_feeds_the_sticky_tracker(monkeypatch):
     assert eng.partial_language == "fr"  # the daemon's carryover gate reads this
 
 
+def test_preview_vote_is_raw_and_independent_of_finals_and_other_takes(monkeypatch):
+    eng = _engine(
+        monkeypatch, _FakeMlx(), readings=[{"en": 0.9, "fr": 0.1}, {"fr": 0.95}]
+    )
+    audio = np.zeros(16_000, dtype=np.int16)
+    eng._partial_lang.update("fr", 0.95)
+    assert eng.preview_vote == (None, None)
+
+    eng.transcribe_partial(audio)
+    assert eng.preview_vote == ("en", pytest.approx(0.9))
+    assert eng.partial_language == "fr"  # the raw vote does not smooth the preview
+
+    eng.transcribe(audio)
+    assert eng.preview_vote == ("en", pytest.approx(0.9))
+    assert eng.for_take().preview_vote == (None, None)
+    assert eng.preview_vote == ("en", pytest.approx(0.9))
+    eng.reset_partial_language()
+    assert eng.preview_vote == (None, None)
+
+    eng.transcribe_partial(audio)
+    assert eng.preview_vote == ("fr", pytest.approx(0.95))
+    monkeypatch.setattr(eng, "_forced_language", lambda: "en")
+    eng.transcribe(audio)
+    assert eng.preview_vote == ("fr", pytest.approx(0.95))
+    eng.transcribe_partial(audio)
+    assert eng.preview_vote == (None, None)
+
+
 def test_take_level_language_prob_flows(monkeypatch):
     """lang_prob on the history row comes from THIS detection — it used to be
     NULL on every MLX take (the detection surface never resolved)."""
@@ -275,6 +343,61 @@ def test_flipped_segment_is_re_encoded(monkeypatch):
     assert [w.text for w in out.words] == []
 
 
+def _full_detector(eng):
+    # Real MLX returns a fixed vocabulary, including the low-scoring languages.
+    eng._mlxt.get_tokenizer = lambda multilingual, num_languages: types.SimpleNamespace(
+        all_language_codes=("en", "fr", "zh")
+    )
+
+
+@pytest.mark.parametrize(
+    ("selected", "expected_calls"),
+    [(["en", "fr"], 3), ([], 5), (["en", "xx"], 5)],
+)
+def test_mlx_segment_checks_only_when_repair_is_possible(
+    monkeypatch, selected, expected_calls
+):
+    fake = _FakeMlx(
+        language="en",
+        segments=[{"start": 0.0, "end": 1.0}, {"start": 1.0, "end": 2.0}],
+    )
+    eng = _engine(monkeypatch, fake, readings=[{"en": 0.9, "fr": 0.1, "zh": 0.0}])
+    _full_detector(eng)
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: selected if key == "languages" else None
+    )
+    calls = []
+    detect = eng._detect_probs
+
+    def counted(pcm):
+        calls.append(pcm.size)
+        return detect(pcm)
+
+    monkeypatch.setattr(eng, "_detect_probs", counted)
+    eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
+    # Three whole-take windows always vote. Unrestricted and unsupported
+    # selections still need the two additional segment checks.
+    assert len(calls) == expected_calls
+
+
+def test_mlx_prepares_once_per_preview_and_final(monkeypatch):
+    eng = _engine(monkeypatch, _FakeMlx(), readings=[{"en": 0.95, "fr": 0.05}])
+    _full_detector(eng)
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    calls = []
+
+    def prepare(audio):
+        calls.append(audio.size)
+        return audio.astype(np.float32)
+
+    monkeypatch.setattr(engine, "prepare_pcm", prepare)
+    eng.transcribe_partial(np.zeros(16_000, dtype=np.int16))
+    eng.transcribe(np.zeros(32_000, dtype=np.int16))
+    assert calls == [16_000, 32_000]
+
+
 def test_selected_language_segment_is_re_encoded_in_its_own_language(monkeypatch):
     """On a MIXED take, a French segment inside an English-conditioned take is a
     code-switch (or the flip that translated it): re-encode it in FRENCH, not
@@ -304,6 +427,7 @@ def test_selected_language_segment_is_re_encoded_in_its_own_language(monkeypatch
     monkeypatch.setattr(
         engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
     )
+    _full_detector(eng)
     out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
     assert out.text == "hello world bonjour à tous"
     assert fake.calls[-1]["language"] == "fr"

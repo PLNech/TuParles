@@ -133,6 +133,24 @@ class TestSettingsStillRoundTrip:
         dlg._save()
         assert settings.get("input_device") == "bluez_input.AA_BB.0"  # …id stored
 
+    @pytest.mark.parametrize("macos", [True, False])
+    def test_incremental_decoding_is_opt_in_and_only_shown_on_macos(
+        self, tmp_path, monkeypatch, macos
+    ):
+        _qt(tmp_path, monkeypatch)
+        from tuparles import settings, settings_ui
+
+        monkeypatch.setattr(settings_ui, "IS_MACOS", macos)
+        dlg = settings_ui.SettingsDialog()
+        assert settings.get("incremental_mlx") is False
+        if macos:
+            assert not dlg._incremental_mlx.isChecked()
+            dlg._incremental_mlx.setChecked(True)
+        else:
+            assert dlg._incremental_mlx is None
+        dlg._save()
+        assert settings.get("incremental_mlx") is macos
+
 
 class TestTrayAnimationIsHonest:
     """The tray glyph no longer breathes at rest (the 24/7 D-Bus icon churn

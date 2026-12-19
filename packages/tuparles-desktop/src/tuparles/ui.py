@@ -27,9 +27,10 @@ from PySide6.QtCore import (
     QRectF,
     Qt,
     QTimer,
+    Signal,
     Slot,
 )
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QPainter
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 from tuparles import settings
@@ -37,8 +38,11 @@ from tuparles.config import IS_MACOS
 
 WIDTH, HEIGHT = 460, 56  # the pill; also the ribbon's min width + 1-line height
 V_PAD = 16  # full-view vertical text padding
+RIBBON_ROW_GAP = 6
 MARGIN_BOTTOM = 64  # gap between bubble and screen bottom
 BAR_COUNT, BAR_W, BAR_GAP = 18, 3, 3
+CONTENT_PAD = 24
+TEXT_X = CONTENT_PAD + BAR_COUNT * (BAR_W + BAR_GAP) + 14
 FPS_MS = 33  # one repaint per Recorder level sample
 
 _BG = QColor(17, 19, 27, 236)
@@ -268,6 +272,19 @@ def fit_trailing_words(words: list[str], measure: Callable[[str], int], avail_px
     return start, " ".join(words[start:])
 
 
+def _elide_live(text: str, fm: QFontMetrics, width: int) -> str:
+    if fm.horizontalAdvance(text) <= width:
+        return text
+    prefix = "… "
+    _, tail = fit_trailing_words(
+        text.split(), fm.horizontalAdvance, width - fm.horizontalAdvance(prefix)
+    )
+    if fm.horizontalAdvance(prefix + tail) <= width:
+        return prefix + tail
+    # A single long word can fill the line on its own. Preserve its start.
+    return fm.elidedText(tail, Qt.ElideRight, width)
+
+
 def plan_ribbon(
     text: str,
     *,
@@ -304,6 +321,8 @@ def plan_ribbon(
 
 
 class Bubble(QWidget):
+    geometry_changed = Signal()
+
     def __init__(
         self,
         level_source: Callable[[], float],
@@ -369,11 +388,16 @@ class Bubble(QWidget):
         self._pending_status: str | None = None
 
         self._anim: QParallelAnimationGroup | None = None
+        self._slide: QPropertyAnimation | None = None
+        self._drag_offset: QPoint | None = None
+        self._drag_anchor: QPoint | None = None
 
     # ── states ──────────────────────────────────────────────────────────
 
     def start_recording(self) -> None:
         self._hide_timer.stop()
+        self._drag_anchor = None
+        self._drag_offset = None
         self._levels.extend([0.0] * BAR_COUNT)
         self._set(state="recording", text="")
         self._timer.start()
@@ -456,6 +480,15 @@ class Bubble(QWidget):
             if state != "processing":
                 self._processing_since = None  # counter only runs during a decode
             self._state = state
+            if self._can_drag():
+                self.setCursor(
+                    Qt.OpenHandCursor
+                    if self._drag_offset is None
+                    else Qt.ClosedHandCursor
+                )
+            else:
+                self._drag_offset = None
+                self.unsetCursor()
         if text is not None:
             self._text = text
         self._apply_font()
@@ -495,10 +528,7 @@ class Bubble(QWidget):
         return f
 
     def _chrome_px(self) -> int:
-        """Non-text width: the bars, the gap after them (14), the right pad (24).
-        The ribbon's text area is the widget width minus this."""
-        bars_end = 24 + BAR_COUNT * (BAR_W + BAR_GAP)
-        return bars_end + 14 + 24
+        return TEXT_X + CONTENT_PAD
 
     def _max_frac(self) -> float:
         """« Largeur du bandeau » — the screen fraction the ribbon may fill.
@@ -546,14 +576,19 @@ class Bubble(QWidget):
                 measure_hist=hist_fm.horizontalAdvance,
                 screen_w=screen_w,
                 max_frac=frac,
-                fixed_w=WIDTH,
+                fixed_w=min(WIDTH, screen_w),
                 chrome_px=self._chrome_px(),
                 max_lines=max_lines,
             )
         return self._layout
 
     def _hist_line_h(self) -> int:
-        return QFontMetrics(self._hist_font()).height() + 4
+        fm = QFontMetrics(self._hist_font())
+        return max(fm.height(), fm.lineSpacing())
+
+    def _ribbon_base_height(self) -> int:
+        live_h = QFontMetrics(self.font()).height()
+        return max(HEIGHT, (HEIGHT + live_h) // 2 + V_PAD + RIBBON_ROW_GAP)
 
     def _history_lines(self, layout: RibbonLayout) -> int:
         """How many compressed lines the history wraps to. The live tail owns
@@ -561,7 +596,7 @@ class Bubble(QWidget):
         growing default fills up to a third of the screen, then stops."""
         if not layout.history:
             return 0
-        avail = max(1, layout.width - self._chrome_px())
+        avail = max(1, layout.width - 2 * CONTENT_PAD)
         fm = QFontMetrics(self._hist_font())
         needed = fm.boundingRect(
             QRect(0, 0, avail, 10_000), Qt.TextWordWrap, layout.history
@@ -571,7 +606,7 @@ class Bubble(QWidget):
         pinned = self._max_lines()
         if pinned >= 2:
             return min(wanted, pinned - 1)
-        room = self._height_cap_px() - HEIGHT
+        room = self._height_cap_px() - self._ribbon_base_height()
         return min(wanted, max(1, room // self._hist_line_h()))
 
     def _desired_size(self) -> tuple[int, int]:
@@ -580,21 +615,84 @@ class Bubble(QWidget):
         height of one line (HEIGHT) until the tail overflows, then +1 line per
         used history line up to « Lignes du bandeau »."""
         if self._view != "full" or not self._text:
-            return WIDTH, HEIGHT
+            return min(WIDTH, self._target_screen().availableGeometry().width()), HEIGHT
         layout = self._ribbon_layout()
         if layout.single_line:
             return layout.width, HEIGHT
-        return layout.width, HEIGHT + self._history_lines(layout) * self._hist_line_h()
+        return layout.width, self._ribbon_base_height() + self._history_lines(
+            layout
+        ) * self._hist_line_h()
 
     def _apply_size(self) -> None:
-        """Resize the ribbon (full view) in BOTH axes, re-centred above the
-        screen bottom on every change — width now varies too (#132), so a widen
-        must re-anchor x, not only y."""
+        """Reflow around the drag anchor or the default bottom-centred position."""
         w, h = self._desired_size()
         if (w, h) != (self.width(), self.height()):
             self.setFixedSize(w, h)
             if self.isVisible():
-                self.move(self._home_pos())
+                if self._drag_anchor is not None:
+                    self.move(
+                        self._clamp_pos(
+                            self._drag_anchor, self.screen().availableGeometry()
+                        )
+                    )
+                elif self._slide is not None and self._state in (
+                    "recording",
+                    "processing",
+                ):
+                    self._slide.setEndValue(self._home_pos())
+                else:
+                    self.move(self._home_pos())
+
+    def _can_drag(self) -> bool:
+        return self._state in ("recording", "processing")
+
+    def _clamp_pos(self, pos: QPoint, geo: QRect) -> QPoint:
+        return QPoint(
+            max(geo.left(), min(pos.x(), geo.right() - self.width() + 1)),
+            max(geo.top(), min(pos.y(), geo.bottom() - self.height() + 1)),
+        )
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if self._can_drag() and event.button() == Qt.LeftButton:
+            self._drag_offset = event.globalPosition().toPoint() - self.pos()
+            self.setCursor(Qt.ClosedHandCursor)
+            # Keep fading in, but let the pointer take over placement.
+            if self._slide is not None and self._anim is not None:
+                self._anim.removeAnimation(self._slide)
+                self._slide.stop()
+                self._slide.deleteLater()
+                self._slide = None
+            self._drag_anchor = self.pos()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._drag_offset is not None and event.buttons() & Qt.LeftButton:
+            self._drag_anchor = self._clamp_pos(
+                event.globalPosition().toPoint() - self._drag_offset,
+                self.screen().availableGeometry(),
+            )
+            self.move(self._drag_anchor)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._drag_offset is not None and event.button() == Qt.LeftButton:
+            self._drag_offset = None
+            self.setCursor(Qt.OpenHandCursor)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def moveEvent(self, event) -> None:
+        super().moveEvent(event)
+        self.geometry_changed.emit()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.geometry_changed.emit()
 
     # ── animation plumbing ──────────────────────────────────────────────
 
@@ -617,9 +715,12 @@ class Bubble(QWidget):
     def _home_pos(self) -> QPoint:
         screen = self._target_screen()
         geo = screen.availableGeometry()
-        return QPoint(
-            geo.center().x() - self.width() // 2,  # width now varies (ribbon, #132)
-            geo.bottom() - self.height() - MARGIN_BOTTOM,
+        return self._clamp_pos(
+            QPoint(
+                geo.center().x() - self.width() // 2,  # width now varies (ribbon, #132)
+                geo.bottom() - self.height() - MARGIN_BOTTOM,
+            ),
+            geo,
         )
 
     def _fade_in(self) -> None:
@@ -667,9 +768,8 @@ class Bubble(QWidget):
         self._fade_out()
 
     def _fade_out(self) -> None:
-        self._animate(
-            opacity=0.0, pos=self.pos() + QPoint(0, 12), ms=280, then=self._sleep
-        )
+        end = self.pos() + QPoint(0, 12) if self._drag_anchor is None else None
+        self._animate(opacity=0.0, pos=end, ms=280, then=self._sleep)
 
     def _sleep(self) -> None:
         if self._state == "recording":
@@ -679,21 +779,36 @@ class Bubble(QWidget):
         self._set(state="idle", text="")
 
     def _animate(
-        self, opacity: float, pos: QPoint, ms: int, then: Callable | None = None
+        self, opacity: float, pos: QPoint | None, ms: int, then: Callable | None = None
     ) -> None:
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim.deleteLater()
         group = QParallelAnimationGroup(self)
         fade = QPropertyAnimation(self, b"windowOpacity")
+        fade.setDuration(ms)
+        fade.setEasingCurve(QEasingCurve.OutCubic)
         fade.setEndValue(opacity)
-        slide = QPropertyAnimation(self, b"pos")
-        slide.setEndValue(pos)
-        for anim in (fade, slide):
-            anim.setDuration(ms)
-            anim.setEasingCurve(QEasingCurve.OutCubic)
-            group.addAnimation(anim)
+        group.addAnimation(fade)
+        self._slide = None
+        if pos is not None:
+            slide = QPropertyAnimation(self, b"pos")
+            slide.setDuration(ms)
+            slide.setEasingCurve(QEasingCurve.OutCubic)
+            slide.setEndValue(pos)
+            group.addAnimation(slide)
+            self._slide = slide
+        group.finished.connect(self._finish_animation)
         if then:
             group.finished.connect(then)
-        self._anim = group  # keep alive; replacing drops the previous one
+        self._anim = group
         group.start()
+
+    def _finish_animation(self) -> None:
+        if self._anim is not None:
+            self._anim.deleteLater()
+        self._anim = None
+        self._slide = None
 
     # ── painting ────────────────────────────────────────────────────────
 
@@ -738,7 +853,7 @@ class Bubble(QWidget):
             color.setAlpha(168)
         p.setBrush(color)
 
-        x = 24.0
+        x = float(CONTENT_PAD)
         # Sit the bars on the live line, not the vertical centre of a ribbon
         # that has grown a third of the screen tall.
         cy = self.height() - HEIGHT / 2
@@ -760,16 +875,27 @@ class Bubble(QWidget):
             x += BAR_W + BAR_GAP
 
     def _badge(self) -> tuple[str, QColor] | None:
-        """A small right-aligned tag for the minimal pill: an amber 'Ctrl+V' hint
+        """A small right-aligned tag for both views: an amber paste hint
         on a recovered partial (#27), or a dim '(Ns)' elapsed counter once a
         decode runs long (#28). None when neither applies."""
         if self._state == "recovered":
-            return ("Ctrl+V", _AMBER)
+            return ("Cmd+V" if IS_MACOS else "Ctrl+V", _AMBER)
         if self._state == "processing" and self._processing_since is not None:
             txt = decode_counter_text(self._clock() - self._processing_since)
             if txt:
                 return (txt, _TEXT_DIM)
         return None
+
+    def _paint_badge(self, p: QPainter, rect: QRect) -> QRect:
+        """Reserve room on the live line without resizing the bubble each second."""
+        badge = self._badge()
+        if badge is None:
+            return rect
+        text, color = badge
+        width = QFontMetrics(self.font()).horizontalAdvance(text)
+        p.setPen(color)
+        p.drawText(rect, Qt.AlignVCenter | Qt.AlignRight, text)
+        return rect.adjusted(0, 0, -(width + 10), 0)
 
     def _paint_text(self, p: QPainter) -> None:
         text = self._text or (_PLACEHOLDER if self._state == "recording" else "…")
@@ -781,65 +907,60 @@ class Bubble(QWidget):
             "recovered": _TEXT_DIM,
         }.get(self._state, _TEXT_DIM)
 
-        bars_end = 24 + BAR_COUNT * (BAR_W + BAR_GAP)
-        p.setPen(color)
+        # _apply_size computes the layout on every text, state or view change.
+        # Reuse that exact geometry: re-planning here reads settings from disk
+        # at waveform frame rate, even when the text hasn't changed.
+        layout = self._layout
+        if self._view == "full" and self._text and layout and not layout.single_line:
+            self._paint_ribbon(p, layout, color)
+            return
 
-        # Full view, once the tail no longer fits one (widened) line: the ribbon's
-        # two registers (#132). A single-line full view falls through to the
-        # elide path below — it's just a pill that grew wide to fit.
-        if self._view == "full" and self._text:
-            layout = self._ribbon_layout()
-            if not layout.single_line:
-                self._paint_ribbon(p, layout, color, bars_end)
-                return
-
-        rect = self.rect().adjusted(bars_end + 14, 0, -24, 0)
+        rect = self.rect().adjusted(TEXT_X, 0, -CONTENT_PAD, 0)
         fm = QFontMetrics(self.font())
-        # Right-aligned badge ('Ctrl+V' / '(Ns)'): paint it first and reserve its
-        # width so the main text elides clear of it instead of overlapping.
-        badge = self._badge()
-        if badge is not None:
-            btext, bcolor = badge
-            bw = fm.horizontalAdvance(btext)
-            p.setPen(bcolor)
-            p.drawText(rect, Qt.AlignVCenter | Qt.AlignRight, btext)
-            p.setPen(color)
-            rect = rect.adjusted(0, 0, -(bw + 10), 0)
+        rect = self._paint_badge(p, rect)
+        p.setPen(color)
         # Live speech: elide left so the freshest words stay visible.
         # Final flash: elide right — it reads as "this is what landed".
-        mode = Qt.ElideRight if self._state == "final" else Qt.ElideLeft
-        elided = fm.elidedText(text, mode, rect.width())
+        if self._state == "final":
+            elided = fm.elidedText(text, Qt.ElideRight, rect.width())
+        else:
+            elided = _elide_live(text, fm, rect.width())
         p.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft, elided)
 
     def _paint_ribbon(
-        self, p: QPainter, layout: RibbonLayout, live_color: QColor, bars_end: int
+        self, p: QPainter, layout: RibbonLayout, live_color: QColor
     ) -> None:
         """Two registers (#132): a dim, smaller, left-aligned history above a
         bright, larger, RIGHT-anchored live tail. Recency = brightness + size;
         the freshest words sit at a fixed glance point (the end of the bright
         line), and the beginning of the take stays visible in the history."""
-        left = bars_end + 14
-        avail = self.width() - 24 - left
+        avail = self.width() - CONTENT_PAD - TEXT_X
         live_font = self.font()
         hist_font = self._hist_font()
         live_fm = QFontMetrics(live_font)
         live_h = live_fm.height()
         # Live tail: the bottom line, live font + colour, right-anchored. It
-        # already fits `avail` by construction; elide-left is a belt for the
-        # one-tick 800-char-cap edge.
-        live_rect = QRect(left, self.height() - V_PAD - live_h, avail, live_h)
+        # already fits `avail` by construction. If a counter occupies part of
+        # the line, elide whole words to keep its first visible word readable.
+        live_rect = QRect(TEXT_X, self.height() - (HEIGHT + live_h) // 2, avail, live_h)
         p.setFont(live_font)
+        live_rect = self._paint_badge(p, live_rect)
         p.setPen(live_color)
         p.drawText(
             live_rect,
             Qt.AlignRight | Qt.AlignVCenter,
-            live_fm.elidedText(layout.live, Qt.ElideLeft, avail),
+            _elide_live(layout.live, live_fm, live_rect.width()),
         )
         # History: the older leading remainder, dim + smaller, left-aligned in
         # the space above the live line. Word-wrapped; oldest trimmed behind "…"
         # only if it overflows its lines (past the char budget on a small screen).
         if layout.history:
-            hist_rect = QRect(left, V_PAD, avail, live_rect.top() - V_PAD)
+            hist_rect = QRect(
+                CONTENT_PAD,
+                V_PAD,
+                self.width() - 2 * CONTENT_PAD,
+                live_rect.top() - V_PAD - RIBBON_ROW_GAP,
+            )
             p.setFont(hist_font)
             p.setPen(_TEXT_DIM)
             p.drawText(
@@ -902,11 +1023,14 @@ class QueueChips(QWidget):
         self,
         backend_source: Callable[[], str] | None = None,
         screen_source: Callable[[], object] | None = None,
+        bubble_source: Callable[[], Bubble | None] | None = None,
     ) -> None:
         super().__init__(
             None,
             Qt.FramelessWindowHint
             | Qt.WindowStaysOnTopHint
+            | Qt.WindowDoesNotAcceptFocus
+            | Qt.WindowTransparentForInput
             | (Qt.ToolTip if IS_MACOS else Qt.Tool),
         )
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -914,6 +1038,7 @@ class QueueChips(QWidget):
         self.setFocusPolicy(Qt.NoFocus)
         self._backend_source = backend_source or (lambda: "gpu")
         self._screen_source = screen_source
+        self._bubble_source = bubble_source
         # Ordered [seq, state] pairs; state is "decoding" | "delivered". A list
         # of lists (not a dict) so paint order matches arrival order, oldest left.
         self._chips: list[list] = []
@@ -931,7 +1056,8 @@ class QueueChips(QWidget):
         if any(c[0] == seq for c in self._chips):
             return  # idempotent — a duplicate signal must not double-add
         self._chips.append([seq, "decoding"])
-        self._reflow()
+        if not self._reflow():
+            return
         if not self.isVisible():
             self.show()
             self._make_sticky()
@@ -968,16 +1094,29 @@ class QueueChips(QWidget):
             return self._screen_source() or QApplication.primaryScreen()
         return resolve_screen(settings.get("bubble_screen"))
 
-    def _reflow(self) -> None:
-        """Resize to the chip count and re-anchor just above the main bubble,
-        bottom-centred on the same screen."""
+    def _reflow(self) -> bool:
+        """Place the strip by the bubble, flipping below it at the top edge."""
         w = self._content_width()
         self.setFixedSize(w, CHIP_H)
-        screen = self._target_screen()
+        bubble = self._bubble_source() if self._bubble_source is not None else None
+        screen = bubble.screen() if bubble is not None else self._target_screen()
+        if screen is None:
+            self.hide()
+            return False
         geo = screen.availableGeometry()
-        x = geo.center().x() - w // 2
-        y = geo.bottom() - MARGIN_BOTTOM - HEIGHT - CHIP_GAP_ABOVE - CHIP_H
+        if bubble is not None:
+            rect = bubble.geometry()
+            x = rect.center().x() - w // 2
+            y = rect.top() - CHIP_GAP_ABOVE - CHIP_H
+            if y < geo.top():
+                y = rect.bottom() + 1 + CHIP_GAP_ABOVE
+        else:
+            x = geo.center().x() - w // 2
+            y = geo.bottom() - MARGIN_BOTTOM - HEIGHT - CHIP_GAP_ABOVE - CHIP_H
+        x = max(geo.left(), min(x, geo.right() - w + 1))
+        y = max(geo.top(), min(y, geo.bottom() - CHIP_H + 1))
         self.move(QPoint(x, y))
+        return True
 
     def _make_sticky(self) -> None:
         # Pin to all desktops like the bubble; X11 only (Wayland compositor owns
@@ -1067,6 +1206,7 @@ class BubbleGroup(QObject):
         # single-take users never instantiate it. One strip, on the resolved
         # bubble screen — a queue indicator, not per-monitor content.
         self._chips: QueueChips | None = None
+        self._chip_bubble: Bubble | None = None
 
     def _bubble_for(self, screen) -> Bubble:
         """The pooled Bubble pinned to `screen`, created on first use. The pin
@@ -1081,6 +1221,7 @@ class BubbleGroup(QObject):
                 backend_source=self._backend_source,
                 screen_source=lambda: _screen_by_name(name),
             )
+            bubble.geometry_changed.connect(self._reflow_chips)
             self._pool[name] = bubble
         return bubble
 
@@ -1088,12 +1229,22 @@ class BubbleGroup(QObject):
         """Resolve the take's active set, hiding any bubble that was lit last
         take but isn't now (mode change, mouse moved screen, monitor unplugged).
         De-dupes by screen name so a mode can't light the same monitor twice."""
-        by_name = {s.name(): s for s in resolve_screens(settings.get("bubble_screen"))}
+        by_name = {
+            s.name(): s
+            for s in resolve_screens(settings.get("bubble_screen"))
+            if s is not None
+        }
         new_active = [self._bubble_for(s) for s in by_name.values()]
         for bubble in self._active:
             if bubble not in new_active:
                 bubble.hide()
         self._active = new_active
+        primary = QApplication.primaryScreen()
+        self._chip_bubble = (
+            self._pool.get(primary.name())
+            if primary is not None and primary.name() in by_name
+            else next(iter(new_active), None)
+        )
         return new_active
 
     # ── fan-out (mirrors Bubble's public surface) ───────────────────────────
@@ -1101,6 +1252,7 @@ class BubbleGroup(QObject):
     def start_recording(self) -> None:
         for bubble in self._activate():
             bubble.start_recording()
+        self._reflow_chips()
 
     def set_partial(self, text: str) -> None:
         for bubble in self._active:
@@ -1144,11 +1296,16 @@ class BubbleGroup(QObject):
 
     # ── queue chips (#15) ────────────────────────────────────────────────────
 
+    def _reflow_chips(self) -> None:
+        if self._chips is not None and self._chips.isVisible():
+            self._chips._reflow()
+
     def _chip_strip(self) -> "QueueChips":
         if self._chips is None:
             self._chips = QueueChips(
                 backend_source=self._backend_source,
                 screen_source=lambda: resolve_screen(settings.get("bubble_screen")),
+                bubble_source=lambda: self._chip_bubble,
             )
         return self._chips
 

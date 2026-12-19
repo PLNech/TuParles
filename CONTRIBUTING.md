@@ -50,6 +50,52 @@ Two tiers, on purpose:
 
 ## Releases
 
+### Incremental dictation review on Apple Silicon
+
+Before a release that changes Mac dictation finalization, run the paired local
+benchmark on AC power with the intended MLX weights already cached.
+
+```bash
+poetry run python scripts/bench_incremental.py --stress --strict-quality --json-out /tmp/tuparles-incremental.json
+```
+
+Install Piper and ffmpeg locally and prepare the code-switch WAVs and both
+Piper voices first. The benchmark runs offline. It caches the generated WAVs
+in `tuparles-incremental-fixtures` under the system temporary directory.
+Use `--fixture-dir` to choose a persistent cache.
+
+The base run covers monologues, both switch directions and a spoken take over
+120 seconds. `--stress` adds rapid switches within sentences, a French technical
+monologue over 75 seconds and two monologues ending in rapid switches.
+`--stress-only` runs just the two short switches and the technical monologue.
+Review the per-case scores, fallbacks and finalization times in the JSON.
+It omits transcript and prompt text. `--strict-quality` fails on any lost
+required phrase, newly detected forbidden phrase or increased word error rate.
+For the same model, case ID and PCM hash it also fails if incremental WER
+exceeds the checked-in incremental result beyond the configured tolerance.
+Check `historical_wer_match_count` before drawing conclusions about regressions.
+
+The baseline replays the same one-second preview language probes on the production
+20-second window before its timed full finalization, so sticky-language state
+is comparable. Preview compute is reported separately. Each row includes a
+SHA-256 of raw PCM for fixture matching. The stop-to-paste columns are
+**estimates** using 0.12 s stop and 0.30 s delivery,
+configurable with `--stop-s` and `--delivery-s`. No paste is performed or timed.
+Use the same model, power state, and fixture cache when comparing revisions.
+CI and release run the portable decoder and scoring tests plus `--self-test`.
+The acoustic comparison needs Metal and runs locally.
+
+To measure a real paste, start the updated TuParles app and run
+`swift scripts/bench_mac_paste.swift` on macOS. Focus the blank editor,
+dictate with the usual shortcut and let TuParles paste automatically.
+The editor pairs new daemon timings with its own text insertion and first
+draw on the same monotonic clock. The 500 ms target runs from the GUI stop
+request through that draw. Hardware key latency and display compositing are
+outside the measurement. Only matched timings go to stdout. Close the window
+to end the test.
+
+### Versioning
+
 The version lives in `VERSION` (repo root) and nowhere else by hand.
 `scripts/version.py` writes every surface and proves they agree:
 
