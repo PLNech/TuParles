@@ -215,3 +215,15 @@ class TestCarnetSettingsPage:
         assert settings.get("notebook_dir") == str(folder)
         assert settings.get("carnet_opacity") == 0.8
         assert settings.get("carnet_always_on_top") is False
+
+
+def test_non_finite_carnet_opacity_falls_back_to_default(tmp_path, monkeypatch):
+    _qt(tmp_path, monkeypatch)
+    from tuparles import settings
+    from tuparles.settings_ui import SettingsDialog
+
+    for bad in (float("inf"), float("-inf"), float("nan")):
+        settings.put("carnet_opacity", bad)
+        dlg = SettingsDialog()
+        assert dlg._carnet_opacity.value() == 93
+        assert dlg._carnet_opacity_label.text() == "93 %"

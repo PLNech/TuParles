@@ -575,3 +575,230 @@ def test_geometry_persists_and_restores(carnet):
         assert avail.contains(clamped.geometry())
     finally:
         clamped.close()
+
+
+# ── regression fixes ────────────────────────────────────────────────────────
+
+
+def test_anchor_from_another_carnet_falls_back_instead_of_crossing_docs(carnet):
+    app, c1 = carnet
+    from tuparles.carnet import Carnet
+
+    c1._editor.setPlainText("doc un")
+    _set_cursor(c1._editor, 3)
+    anchor = c1.begin_take()
+    c2 = Carnet()
+    try:
+        c2._editor.setPlainText("doc deux")
+        _set_cursor(c2._editor, len("doc deux"))
+        c2.insert_take("!", anchor)
+        assert c2.text() == "doc deux!"
+        assert c1.text() == "doc un"
+    finally:
+        c2.close()
+
+
+def test_huge_corrupted_geometry_falls_back_to_defaults(carnet):
+    app, _ = carnet
+    from tuparles import settings
+    from tuparles.carnet import Carnet
+
+    huge = 10**30
+    for raw in (
+        {"x": huge, "y": huge, "w": huge, "h": huge},
+        {"x": -huge, "y": 10, "w": 640, "h": 720},
+        {"x": 10, "y": 10, "w": huge, "h": 720},
+        {"x": float("inf"), "y": 0, "w": 640, "h": 720},
+    ):
+        settings.put("carnet_geometry", raw)
+        other = Carnet()
+        try:
+            assert (other.width(), other.height()) == (640, 720)
+        finally:
+            other.close()
+
+
+def test_selection_made_while_decoding_is_left_undisturbed(carnet):
+    app, c = carnet
+    c._editor.setPlainText("hello world")
+    _set_cursor(c._editor, 10)
+    anchor = c.begin_take()
+    # While the take decodes, the user selects "worl" (ending at the anchor).
+    _set_cursor(c._editor, 6, 10)
+    c.insert_take("X", anchor)
+    assert c.text() == "hello worlXd"
+    user = c._editor.textCursor()
+    assert user.hasSelection()
+    assert user.anchor() == 6
+    assert user.selectedText() == "worlX"
+
+
+def test_save_failure_is_visible_and_editing_continues(carnet, monkeypatch):
+    app, c = carnet
+    original_save = c._store.save
+
+    def boom(stem, text):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(c._store, "save", boom)
+    c._editor.setPlainText("jamais perdu")
+    assert c.save_now() is False
+    assert c.text() == "jamais perdu"
+    assert c._words.text() == "Échec de l'enregistrement"
+    assert c._words.property("error") is True
+    # Editing continues; the failure stays visible until a save succeeds.
+    c._editor.setPlainText("jamais perdu, modifié")
+    assert c._words.text() == "Échec de l'enregistrement"
+    assert c.word_count == 3
+    monkeypatch.setattr(c._store, "save", original_save)
+    assert c.save_now() is True
+    assert c._words.text() == "3 mots"
+    assert c._words.property("error") is False
+    assert (c._store.directory / "bloc.md").read_text(encoding="utf-8") == (
+        "jamais perdu, modifié"
+    )
+
+
+def test_failed_save_aborts_doc_switch_and_new_document(carnet, monkeypatch):
+    app, c = carnet
+    c._store.create("autre")
+    (c._store.directory / "autre.md").write_text("contenu autre", encoding="utf-8")
+    c._editor.setPlainText("brouillon courant")
+    original_save = c._store.save
+
+    def boom(stem, text):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(c._store, "save", boom)
+    c.set_document("autre")
+    assert c.stem == "bloc"
+    assert c.text() == "brouillon courant"
+    assert c._words.text() == "Échec de l'enregistrement"
+    stem = c.new_document()
+    assert stem == "bloc"
+    assert c.stem == "bloc"
+    assert c.text() == "brouillon courant"
+    assert "sans-titre" not in c._store.list_docs()
+    monkeypatch.setattr(c._store, "save", original_save)
+    c.set_document("autre")
+    assert c.stem == "autre"
+    assert c.text() == "contenu autre"
+    assert (c._store.directory / "bloc.md").read_text(encoding="utf-8") == (
+        "brouillon courant"
+    )
+
+
+def test_failed_save_aborts_title_rename_and_keeps_buffer(carnet, monkeypatch):
+    app, c = carnet
+    c.new_document()
+    c._editor.setPlainText("texte")
+    original_save = c._store.save
+
+    def boom(stem, text):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(c._store, "save", boom)
+    c._title.setText("Nouveau nom")
+    c._title.editingFinished.emit()
+    app.processEvents()
+    assert c.stem == "sans-titre"
+    assert c._title.text() == "sans-titre"
+    assert c.text() == "texte"
+    assert not (c._store.directory / "Nouveau nom.md").exists()
+    assert c._words.text() == "Échec de l'enregistrement"
+    monkeypatch.setattr(c._store, "save", original_save)
+    assert c.save_now() is True
+    assert c._words.text() == "1 mot"
+
+
+def test_esc_stays_open_when_save_fails(carnet, monkeypatch):
+    app, c = carnet
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    c.show()
+    app.processEvents()
+    c._editor.setPlainText("précieux")
+    original_save = c._store.save
+
+    def boom(stem, text):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(c._store, "save", boom)
+    app.sendEvent(c._editor, QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
+    app.processEvents()
+    assert c.isVisible()
+    assert c.text() == "précieux"
+    assert c._words.text() == "Échec de l'enregistrement"
+    monkeypatch.setattr(c._store, "save", original_save)
+    app.sendEvent(c._editor, QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
+    app.processEvents()
+    assert not c.isVisible()
+    assert (c._store.directory / "bloc.md").read_text(encoding="utf-8") == "précieux"
+
+
+def test_close_is_refused_when_save_fails(carnet, monkeypatch):
+    app, c = carnet
+    c.show()
+    app.processEvents()
+    c._editor.setPlainText("à protéger")
+    original_save = c._store.save
+
+    def boom(stem, text):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(c._store, "save", boom)
+    c.close()
+    app.processEvents()
+    assert c.isVisible()
+    assert c.text() == "à protéger"
+    assert c._words.text() == "Échec de l'enregistrement"
+    monkeypatch.setattr(c._store, "save", original_save)
+    assert c.close() is True
+
+
+def test_failed_save_aborts_notebook_dir_switch(carnet, monkeypatch, tmp_path):
+    app, c = carnet
+    from tuparles import settings
+
+    old_dir = c._store.directory
+    c._editor.setPlainText("local")
+    original_save = c._store.save
+
+    def boom(stem, text):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(c._store, "save", boom)
+    settings.put("notebook_dir", str(tmp_path / "ailleurs"))
+    c.apply_settings()
+    app.processEvents()
+    assert c._store.directory == old_dir
+    assert c.text() == "local"
+    assert c._words.text() == "Échec de l'enregistrement"
+    monkeypatch.setattr(c._store, "save", original_save)
+    assert c.save_now() is True
+    assert c._words.text() == "1 mot"
+
+
+def test_autosave_failure_keeps_editing_alive(carnet, monkeypatch):
+    app, c = carnet
+    calls = []
+    original_save = c._store.save
+
+    def boom(stem, text):
+        calls.append(stem)
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(c._store, "save", boom)
+    c._editor.setPlainText("premier")
+    _wait_until(
+        app,
+        lambda: bool(calls) and c._words.text() == "Échec de l'enregistrement",
+    )
+    _set_cursor(c._editor, len("premier"))
+    c._editor.insertPlainText(" essai")
+    assert c.text() == "premier essai"
+    assert c._words.text() == "Échec de l'enregistrement"
+    monkeypatch.setattr(c._store, "save", original_save)
+    assert c.save_now() is True
+    assert c._words.text() == "2 mots"

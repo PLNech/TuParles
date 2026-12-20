@@ -258,7 +258,8 @@ class MarkdownHighlighter(QSyntaxHighlighter):
     _QUOTE_RE = re.compile(r"^(\s*(?:>\s?)+)(.*)$")
     _RULE_RE = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
     _LIST_RE = re.compile(r"^(\s*)([-*+]|\d+\.)(\s+)(.*)$")
-    _FENCE_RE = re.compile(r"^\s*`{3,}")
+    _FENCE_OPEN_RE = re.compile(r"^\s*(`{3,})")
+    _FENCE_CLOSE_RE = re.compile(r"^\s*(`{3,})\s*$")
 
     def __init__(self, document: QTextDocument, base_point_size: float = 11.5):
         super().__init__(document)
@@ -266,6 +267,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         # carnet, and a document-parented highlighter would die with the first.
         self.setParent(None)
         self._base_pt = float(base_point_size)
+        self._utf16_prefix: list[int] | None = None
         fixed = QFontDatabase.systemFont(QFontDatabase.FixedFont)
         self._mono_family = fixed.family() or "monospace"
         self._dim_fmt = self._fmt(_TEXT_DIM)
@@ -282,6 +284,16 @@ class MarkdownHighlighter(QSyntaxHighlighter):
         self._heading_fmts = {
             level: self._fmt(_TEXT_LIVE, bold=True, size=self._base_pt * scale)
             for level, scale in _HEADING_SCALE.items()
+        }
+        self._inline_fmts = {
+            "marker": self._dim_fmt,
+            "bold": self._bold_fmt,
+            "italic": self._italic_fmt,
+            "bi": self._bi_fmt,
+            "strike": self._strike_fmt,
+            "code": self._code_fmt,
+            "link": self._link_fmt,
+            "url": self._dim_fmt,
         }
 
     def _fmt(
@@ -314,29 +326,96 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             fmt.setBackground(background)
         return fmt
 
+    def _merge_fmt(
+        self,
+        base: QTextCharFormat,
+        *,
+        color: QColor | None = None,
+        bold: bool = False,
+        italic: bool = False,
+        underline: bool = False,
+        strike: bool = False,
+        mono: bool = False,
+        background: QColor | None = None,
+    ) -> QTextCharFormat:
+        """Copy `base` (heading size/weight, quote italic…) and layer one
+        inline emphasis on top, instead of overwriting the base format."""
+        fmt = QTextCharFormat(base)
+        if color is not None:
+            fmt.setForeground(color)
+        if bold:
+            fmt.setFontWeight(QFont.Bold)
+        if italic:
+            fmt.setFontItalic(True)
+        if underline:
+            fmt.setFontUnderline(True)
+        if strike:
+            fmt.setFontStrikeOut(True)
+        if mono:
+            fmt.setFontFamilies([self._mono_family])
+        if background is not None:
+            fmt.setBackground(background)
+        return fmt
+
+    def _make_inline_fmts(self, base: QTextCharFormat) -> dict[str, QTextCharFormat]:
+        return {
+            "marker": self._merge_fmt(base, color=_TEXT_DIM),
+            "bold": self._merge_fmt(base, bold=True),
+            "italic": self._merge_fmt(base, italic=True),
+            "bi": self._merge_fmt(base, bold=True, italic=True),
+            "strike": self._merge_fmt(base, strike=True),
+            "code": self._merge_fmt(base, mono=True, background=_CODE_BG),
+            "link": self._merge_fmt(base, color=_ACCENT, underline=True),
+            "url": self._merge_fmt(base, color=_TEXT_DIM),
+        }
+
     def _apply(self, start: int, length: int, fmt: QTextCharFormat) -> None:
-        if length > 0:
+        if length <= 0:
+            return
+        prefix = self._utf16_prefix
+        if prefix is None:
             self.setFormat(start, length, fmt)
+            return
+        end = start + length
+        if start < 0 or end > len(prefix) - 1:
+            return
+        # setFormat works in UTF-16 code units (QChar offsets), while Python
+        # regex indices count code points: translate so non-BMP chars (emoji)
+        # before inline markup never shift the ranges.
+        self.setFormat(prefix[start], prefix[end] - prefix[start], fmt)
 
     def highlightBlock(self, text: str) -> None:
+        self._utf16_prefix = None
+        if len(text.encode("utf-16-le")) != 2 * len(text):
+            prefix = [0] * (len(text) + 1)
+            units = 0
+            for index, char in enumerate(text):
+                prefix[index] = units
+                units += 2 if ord(char) > 0xFFFF else 1
+            prefix[len(text)] = units
+            self._utf16_prefix = prefix
         previous = self.previousBlockState()
-        if previous == 1:
-            if self._FENCE_RE.match(text):
+        if previous > 0:
+            # The block state carries the opener fence length: only a fence of
+            # at least that many backticks, with no info string, closes it.
+            closing = self._FENCE_CLOSE_RE.match(text)
+            if closing is not None and len(closing.group(1)) >= previous:
                 self._apply(0, len(text), self._fence_fmt)
                 self.setCurrentBlockState(0)
             else:
                 # Blank lines inside a fence keep the fence open.
                 self._apply(0, len(text), self._code_line_fmt)
-                self.setCurrentBlockState(1)
+                self.setCurrentBlockState(previous)
             return
         if not text:
             self.setCurrentBlockState(0)
             return
-        if self._FENCE_RE.match(text):
-            # Fence line, info string included: dim + mono. State 1 stays open
-            # through EOF when the closing fence never arrives.
+        opening = self._FENCE_OPEN_RE.match(text)
+        if opening is not None:
+            # Fence line, info string included: dim + mono. The fence length
+            # stays in the block state through EOF when it never closes.
             self._apply(0, len(text), self._fence_fmt)
-            self.setCurrentBlockState(1)
+            self.setCurrentBlockState(len(opening.group(1)))
             return
         self.setCurrentBlockState(0)
         if self._RULE_RE.match(text):
@@ -349,7 +428,9 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             rest = len(text) - marker_end
             if rest > 0:
                 level = len(match.group(1))
-                self._apply(marker_end, rest, self._heading_fmts[level])
+                heading = self._heading_fmts[level]
+                self._apply(marker_end, rest, heading)
+                self._inline(text, marker_end, base=heading)
             return
         match = self._QUOTE_RE.match(text)
         if match and match.group(1):
@@ -358,6 +439,7 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             rest = len(text) - marker_end
             if rest > 0:
                 self._apply(marker_end, rest, self._quote_fmt)
+                self._inline(text, marker_end, base=self._quote_fmt)
             return
         match = self._LIST_RE.match(text)
         if match:
@@ -366,42 +448,66 @@ class MarkdownHighlighter(QSyntaxHighlighter):
             return
         self._inline(text, 0)
 
-    def _inline(self, text: str, start: int) -> None:
+    def _inline(
+        self, text: str, start: int, base: QTextCharFormat | None = None
+    ) -> None:
+        fmts = self._inline_fmts if base is None else self._make_inline_fmts(base)
+        segments: list[tuple[int, int, QTextCharFormat]] = []
         pos = start
         length = len(text)
         while pos < length:
             match = _INLINE_RE.search(text, pos)
             if match is None:
-                return
+                break
+            if base is not None and match.start() > pos:
+                segments.append((pos, match.start(), base))
             if match.group("code") is not None:
-                self._apply(match.start(), 1, self._dim_fmt)
-                self._apply(
-                    match.start() + 1, match.end() - match.start() - 2, self._code_fmt
-                )
-                self._apply(match.end() - 1, 1, self._dim_fmt)
+                seg_start, seg_end = match.start(), match.end()
+                segments.append((seg_start, seg_start + 1, fmts["marker"]))
+                segments.append((seg_start + 1, seg_end - 1, fmts["code"]))
+                segments.append((seg_end - 1, seg_end, fmts["marker"]))
             elif match.group("link") is not None:
                 text_start, text_end = match.start("link_text"), match.end("link_text")
                 url_start, url_end = match.start("link_url"), match.end("link_url")
-                self._apply(match.start(), text_start - match.start(), self._dim_fmt)
-                self._apply(text_start, text_end - text_start, self._link_fmt)
-                self._apply(text_end, url_start - text_end, self._dim_fmt)
-                self._apply(url_start, url_end - url_start, self._dim_fmt)
-                self._apply(url_end, match.end() - url_end, self._dim_fmt)
+                segments.append((match.start(), text_start, fmts["marker"]))
+                segments.append((text_start, text_end, fmts["link"]))
+                segments.append((text_end, url_start, fmts["marker"]))
+                segments.append((url_start, url_end, fmts["url"]))
+                segments.append((url_end, match.end(), fmts["marker"]))
             elif match.group("bi") is not None:
-                self._marked(match, "bi_body", self._bi_fmt)
+                self._append_marked(
+                    segments, match, "bi_body", fmts["bi"], fmts["marker"]
+                )
             elif match.group("b") is not None:
-                self._marked(match, "b_body", self._bold_fmt)
+                self._append_marked(
+                    segments, match, "b_body", fmts["bold"], fmts["marker"]
+                )
             elif match.group("i") is not None:
-                self._marked(match, "i_body", self._italic_fmt)
+                self._append_marked(
+                    segments, match, "i_body", fmts["italic"], fmts["marker"]
+                )
             elif match.group("s") is not None:
-                self._marked(match, "s_body", self._strike_fmt)
+                self._append_marked(
+                    segments, match, "s_body", fmts["strike"], fmts["marker"]
+                )
             pos = match.end()
+        if base is not None and pos < length:
+            segments.append((pos, length, base))
+        for seg_start, seg_end, fmt in segments:
+            self._apply(seg_start, seg_end - seg_start, fmt)
 
-    def _marked(self, match: re.Match[str], body: str, fmt: QTextCharFormat) -> None:
+    @staticmethod
+    def _append_marked(
+        segments: list[tuple[int, int, QTextCharFormat]],
+        match: re.Match[str],
+        body: str,
+        content_fmt: QTextCharFormat,
+        marker_fmt: QTextCharFormat,
+    ) -> None:
         body_start, body_end = match.start(body), match.end(body)
-        self._apply(match.start(), body_start - match.start(), self._dim_fmt)
-        self._apply(body_start, body_end - body_start, fmt)
-        self._apply(body_end, match.end() - body_end, self._dim_fmt)
+        segments.append((match.start(), body_start, marker_fmt))
+        segments.append((body_start, body_end, content_fmt))
+        segments.append((body_end, match.end(), marker_fmt))
 
 
 # ── the window ──────────────────────────────────────────────────────────────
@@ -442,6 +548,7 @@ QPushButton#carnetNew:hover, QPushButton#carnetMode:hover {
     background: rgba(122, 162, 247, 45);
 }
 QLabel#carnetWords { color: #7f849c; }
+QLabel#carnetWords[error="true"] { color: #f7768e; }
 QPlainTextEdit#carnetEditor, QTextBrowser#carnetReader {
     background: transparent; border: none; color: #cdd6f4;
     selection-background-color: rgba(122, 162, 247, 110);
@@ -527,9 +634,9 @@ class Carnet(QWidget):
         self._stem = DEFAULT_DOC
         self._read_mode = False
         self._saved_text = ""
+        self._save_failed = False
         self._drag_offset: QPoint | None = None
         self._syncing_title = False
-        self._doc_uid = 0
         self._retired_docs: list[QTextDocument] = []
 
         self._build_ui()
@@ -708,10 +815,8 @@ class Carnet(QWidget):
         self._saved_text = text
         self._save_timer.stop()
         old_doc = self._editor.document()
-        self._doc_uid += 1
         document = QTextDocument(self._editor)
         document.setDocumentLayout(QPlainTextDocumentLayout(document))
-        document.setProperty("carnet_uid", self._doc_uid)
         document.setDefaultFont(self._editor.font())
         document.setUndoRedoEnabled(True)
         self._highlighter.setDocument(document)
@@ -761,20 +866,25 @@ class Carnet(QWidget):
             chip.update()
 
     def set_document(self, stem: str) -> None:
-        """Switch to `stem`, saving the current document first."""
+        """Switch to `stem`, saving the current document first. A failed save
+        aborts the switch: the current buffer and stem stay put."""
         if not stem or stem == self._stem:
             return
-        self.save_now()
+        if not self.save_now():
+            return
         self._load_doc(stem)
         if not self._read_mode:
             self._editor.setFocus()
 
     def new_document(self) -> str:
-        """Create a fresh uniquely-named document and switch to it."""
-        self.save_now()
+        """Create a fresh uniquely-named document and switch to it. A failed
+        save aborts before creating anything."""
+        if not self.save_now():
+            return self._stem
         try:
             stem = self._store.create()
         except OSError:
+            self._set_save_error(True)
             return self._stem
         self._load_doc(stem)
         if self._read_mode:
@@ -788,6 +898,11 @@ class Carnet(QWidget):
         if self._stem == DEFAULT_DOC:
             self._set_title_text(display_name(DEFAULT_DOC))
             return
+        # Flush to the current file BEFORE moving it: a failed save aborts the
+        # rename (current stem, buffer and title intact) and shows the failure.
+        if not self.save_now():
+            self._set_title_text(display_name(self._stem))
+            return
         try:
             new_stem = self._store.rename(self._stem, self._title.text())
         except OSError:
@@ -797,7 +912,6 @@ class Carnet(QWidget):
             self._set_title_text(display_name(self._stem))
             return
         self._stem = new_stem
-        self.save_now()  # the renamed file carries what is on screen now
         self._set_title_text(display_name(new_stem))
         self._rebuild_strip()
 
@@ -808,18 +922,42 @@ class Carnet(QWidget):
         self._save_timer.start()
 
     def _update_word_count(self) -> None:
+        if self._save_failed:
+            return  # keep the failure visible until a save succeeds
         count = self.word_count
         self._words.setText("1 mot" if count == 1 else f"{count} mots")
 
+    def _set_save_error(self, failed: bool) -> None:
+        """Surface a save failure in the word-count label (error palette)
+        until the next successful save; the buffer itself is never touched."""
+        self._save_failed = bool(failed)
+        self._words.setProperty("error", bool(failed))
+        if failed:
+            self._words.setText("Échec de l'enregistrement")
+            self._words.setToolTip(
+                "La sauvegarde a échoué — vérifie l'espace disque ou les droits "
+                "du dossier des carnets."
+            )
+        else:
+            self._words.setToolTip("")
+            self._update_word_count()
+        self._words.style().unpolish(self._words)
+        self._words.style().polish(self._words)
+        self._words.update()
+
     def save_now(self) -> bool:
-        """Flush the current document to disk immediately."""
+        """Flush the current document to disk immediately. Returns False (and
+        shows the failure in the UI) when the write fails; editing continues."""
         self._save_timer.stop()
         text = self._editor.toPlainText()
         try:
             self._store.save(self._stem, text)
         except OSError:
+            self._set_save_error(True)
             return False
         self._saved_text = text
+        if self._save_failed:
+            self._set_save_error(False)
         return True
 
     def set_read_mode(self, on: bool) -> None:
@@ -886,12 +1024,13 @@ class Carnet(QWidget):
         use_anchor = False
         if anchor is not None:
             try:
+                # Document identity, not just a per-instance id: two Carnets
+                # each have a uid 1, and a cursor from the other one must not
+                # match this document.
                 anchor_doc = anchor.document()
-                uid = document.property("carnet_uid")
                 if (
                     anchor_doc is not None
-                    and uid is not None
-                    and anchor_doc.property("carnet_uid") == uid
+                    and anchor_doc is document
                     and not anchor.isNull()
                 ):
                     use_anchor = True
@@ -902,7 +1041,13 @@ class Carnet(QWidget):
         if use_anchor:
             try:
                 cursor = QTextCursor(anchor)
-                caret_at_anchor = user_cursor.position() == cursor.position()
+                # Full state comparison: a selection the user made while the
+                # take decoded (even ending at the anchor) must not be cleared.
+                caret_at_anchor = (
+                    user_cursor.position() == cursor.position()
+                    and user_cursor.anchor() == cursor.anchor()
+                    and user_cursor.hasSelection() == cursor.hasSelection()
+                )
                 self._insert_block(cursor, text)
                 inserted = True
             except Exception:
@@ -947,23 +1092,28 @@ class Carnet(QWidget):
                 return
             x, y = int(raw["x"]), int(raw["y"])
             w, h = int(raw["w"]), int(raw["h"])
+            w, h = max(_MIN_W, w), max(_MIN_H, h)
+            # Corrupted huge coordinates overflow Qt's int32 QPoint/QRect;
+            # ignore them and keep the default geometry instead of crashing.
+            limit = 1_000_000
+            if any(abs(value) > limit for value in (x, y, w, h)):
+                return
+            screen = (
+                QApplication.screenAt(QPoint(x + w // 2, y + h // 2))
+                or QApplication.primaryScreen()
+            )
+            if screen is not None:
+                avail = screen.availableGeometry()
+                if avail.width() > 0 and avail.height() > 0:
+                    w = min(w, avail.width())
+                    h = min(h, avail.height())
+                    x = max(avail.left(), min(x, avail.right() - w + 1))
+                    y = max(avail.top(), min(y, avail.bottom() - h + 1))
+            if hasattr(self, "_geo_timer"):
+                self._geo_timer.stop()
+            self.setGeometry(x, y, w, h)
         except (KeyError, TypeError, ValueError, OverflowError):
             return
-        w, h = max(_MIN_W, w), max(_MIN_H, h)
-        screen = (
-            QApplication.screenAt(QPoint(x + w // 2, y + h // 2))
-            or QApplication.primaryScreen()
-        )
-        if screen is not None:
-            avail = screen.availableGeometry()
-            if avail.width() > 0 and avail.height() > 0:
-                w = min(w, avail.width())
-                h = min(h, avail.height())
-                x = max(avail.left(), min(x, avail.right() - w + 1))
-                y = max(avail.top(), min(y, avail.bottom() - h + 1))
-        if hasattr(self, "_geo_timer"):
-            self._geo_timer.stop()
-        self.setGeometry(x, y, w, h)
         if hasattr(self, "_geo_timer"):
             self._geo_timer.stop()
 
@@ -1001,20 +1151,24 @@ class Carnet(QWidget):
         super().hideEvent(event)
 
     def closeEvent(self, event) -> None:
-        self.save_now()
+        if not self.save_now():
+            event.ignore()  # stay open with the failure showing; nothing lost
+            return
         self._save_geometry_now()
         settings.put("carnet_visible", False)
         super().closeEvent(event)
 
     def _bury(self) -> None:
-        self.save_now()
+        if not self.save_now():
+            return  # stay visible with the failure showing; nothing is lost
         self._save_geometry_now()
         self.hide()
 
     def toggle_visible(self) -> None:
         """Tray door: show + focus the Carnet, or bury it (autosaved)."""
         if self.isVisible():
-            self.save_now()
+            if not self.save_now():
+                return
             self.hide()
             return
         self.setAttribute(Qt.WA_ShowWithoutActivating, False)
@@ -1052,7 +1206,8 @@ class Carnet(QWidget):
         except OSError:
             changed = new_dir != self._store.directory
         if changed:
-            self.save_now()
+            if not self.save_now():
+                return
             store = NotebookStore(new_dir)
             try:
                 store.ensure_default()

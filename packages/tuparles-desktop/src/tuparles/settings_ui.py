@@ -20,6 +20,7 @@ per-segment code-switching. Settings are read on the next take, no daemon
 restart.
 """
 
+import math
 import threading
 
 from PySide6.QtCore import Qt, QTimer
@@ -490,8 +491,11 @@ class SettingsDialog(QDialog):
         self._carnet_opacity = QSlider(Qt.Horizontal)
         self._carnet_opacity.setRange(75, 100)
         try:
-            opacity_pct = round(float(settings.get("carnet_opacity")) * 100)
-        except (TypeError, ValueError):
+            opacity_value = float(settings.get("carnet_opacity"))
+            if not math.isfinite(opacity_value):
+                raise ValueError("non-finite carnet opacity")
+            opacity_pct = round(opacity_value * 100)
+        except (TypeError, ValueError, OverflowError):
             opacity_pct = 93
         self._carnet_opacity.setValue(max(75, min(100, opacity_pct)))
         self._carnet_opacity.valueChanged.connect(self._update_carnet_opacity_label)

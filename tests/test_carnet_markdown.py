@@ -279,3 +279,103 @@ def test_empty_and_partial_markdown_never_crashes(app, text):
     doc, highlighter = _highlight(app, text)
     assert doc.blockCount() >= 1
     highlighter.rehighlight()
+
+
+def _u16(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def test_non_bmp_emoji_offsets_are_utf16(app):
+    from PySide6.QtGui import QFont
+
+    text = "😀 **gras** et *penché* et `code` fin"
+    doc, highlighter = _highlight(app, text)
+    ranges = _ranges(doc)
+    shapes = {(start, length) for start, length, _ in ranges}
+    # Emoji occupies two UTF-16 code units: the markers and content sit after it.
+    assert (_u16("😀 "), 2) in shapes  # opening **
+    assert (_u16("😀 **"), 4) in shapes  # gras
+    assert (_u16("😀 **gras"), 2) in shapes  # closing **
+    body = _at(ranges, _u16("😀 **"))
+    assert body.fontWeight() == QFont.Bold
+    italic_start = _u16(text[: text.index("*penché*") + 1])
+    italic = _at(ranges, italic_start)
+    assert italic is not None and italic.fontItalic()
+    code_start = _u16(text[: text.index("`code`") + 1])
+    code = _at(ranges, code_start)
+    assert code is not None and highlighter._mono_family in code.fontFamilies()
+    assert code.background().color().alpha() == 14
+
+    heading_doc, _ = _highlight(app, "# 😀 titre")
+    heading_ranges = _ranges(heading_doc)
+    assert [(s, n) for s, n, _ in heading_ranges] == [(0, 2), (2, 8)]
+    heading_text = _at(heading_ranges, 2)
+    assert heading_text.fontWeight() == QFont.Bold
+    assert heading_text.fontPointSize() == pytest.approx(_BASE_PT * 1.6)
+
+    fence_doc, fence_highlighter = _highlight(app, "```😀\n😀 x\n```")
+    assert [(s, n) for s, n, _ in _ranges(fence_doc, 0)] == [(0, 5)]
+    assert [(s, n) for s, n, _ in _ranges(fence_doc, 1)] == [(0, 4)]
+    inside = _at(_ranges(fence_doc, 1), 0)
+    assert fence_highlighter._mono_family in inside.fontFamilies()
+
+
+def test_inline_markup_inside_headings_and_quotes(app):
+    from PySide6.QtGui import QFont
+
+    from tuparles.carnet import _TEXT_DIM
+
+    heading_doc, _ = _highlight(app, "# **gras** et *penché*")
+    heading = _ranges(heading_doc, 0)
+    assert _rgb(_at(heading, 0).foreground().color()) == _rgb(_TEXT_DIM)  # '# '
+    heading_size = _BASE_PT * 1.6
+    bold_content = _at(heading, _u16("# **"))
+    assert bold_content.fontWeight() == QFont.Bold
+    assert bold_content.fontPointSize() == pytest.approx(heading_size)
+    markers = _at(heading, 2)
+    assert _rgb(markers.foreground().color()) == _rgb(_TEXT_DIM)
+    assert markers.fontPointSize() == pytest.approx(heading_size)
+    italic_content = _at(heading, _u16("# **gras** et *"))
+    assert italic_content.fontItalic() and italic_content.fontWeight() == QFont.Bold
+    assert italic_content.fontPointSize() == pytest.approx(heading_size)
+    starts = sorted((s, n) for s, n, _ in heading)
+    for (sa, la), (sb, _) in itertools.pairwise(starts):
+        assert sb >= sa + la
+
+    quote_doc, quote_highlighter = _highlight(app, "> `code` fin\n> **gras**")
+    quote_code = _ranges(quote_doc, 0)
+    code = _at(quote_code, _u16("> `"))
+    assert quote_highlighter._mono_family in code.fontFamilies()
+    assert code.background().color().alpha() == 14
+    assert code.fontItalic()  # quote base survives
+    assert _rgb(_at(quote_code, _u16("> ")).foreground().color()) == _rgb(_TEXT_DIM)
+    assert _rgb(_at(quote_code, _u16("> `code`")).foreground().color()) == _rgb(
+        _TEXT_DIM
+    )
+    quote_bold = _ranges(quote_doc, 1)
+    bold = _at(quote_bold, _u16("> **"))
+    assert bold.fontWeight() == QFont.Bold and bold.fontItalic()
+
+
+def test_fence_only_closes_on_matching_or_longer_bare_backticks(app):
+    from tuparles.carnet import _FENCE_TEXT, _TEXT_DIM
+
+    text = "````\n```python\n```\n````\n**après**"
+    doc, highlighter = _highlight(app, text)
+    for line in (1, 2):
+        fmt = _at(_ranges(doc, line), 0)
+        assert fmt is not None and highlighter._mono_family in fmt.fontFamilies()
+        assert _rgb(fmt.foreground().color()) == _rgb(_FENCE_TEXT)
+    closing = _at(_ranges(doc, 3), 0)
+    assert _rgb(closing.foreground().color()) == _rgb(_TEXT_DIM)
+    assert highlighter._mono_family in closing.fontFamilies()
+    after = _at(_ranges(doc, 4), 2)
+    assert after is not None and after.fontWeight() == 700
+
+    text2 = "```python\n```python\nx = 1\n```\nafter"
+    doc2, highlighter2 = _highlight(app, text2)
+    inside = _at(_ranges(doc2, 1), 0)
+    assert _rgb(inside.foreground().color()) == _rgb(_FENCE_TEXT)
+    assert highlighter2._mono_family in inside.fontFamilies()
+    assert _rgb(_at(_ranges(doc2, 3), 0).foreground().color()) == _rgb(_TEXT_DIM)
+    assert _ranges(doc2, 4) == []
