@@ -802,3 +802,35 @@ def test_autosave_failure_keeps_editing_alive(carnet, monkeypatch):
     monkeypatch.setattr(c._store, "save", original_save)
     assert c.save_now() is True
     assert c._words.text() == "2 mots"
+
+
+def test_failed_save_on_direct_hide_keeps_visible_marker(carnet, monkeypatch):
+    app, c = carnet
+    from tuparles import settings
+
+    c.show()
+    app.processEvents()
+    assert settings.get("carnet_visible") is True
+    c._editor.setPlainText("pas encore écrit")
+    original_save = c._store.save
+
+    def boom(stem, text):
+        raise OSError("disque plein")
+
+    monkeypatch.setattr(c._store, "save", boom)
+    c.hide()
+    app.processEvents()
+    assert not c.isVisible()  # direct hide still happens
+    assert settings.get("carnet_visible") is True  # marker stays truthful
+    assert c.text() == "pas encore écrit"
+    assert c._words.text() == "Échec de l'enregistrement"
+    monkeypatch.setattr(c._store, "save", original_save)
+    c.show()
+    app.processEvents()
+    c.hide()
+    app.processEvents()
+    assert not c.isVisible()
+    assert settings.get("carnet_visible") is False
+    assert (c._store.directory / "bloc.md").read_text(encoding="utf-8") == (
+        "pas encore écrit"
+    )

@@ -1145,9 +1145,9 @@ class Carnet(QWidget):
         settings.put("carnet_visible", True)
 
     def hideEvent(self, event) -> None:
-        self.save_now()
-        self._save_geometry_now()
-        settings.put("carnet_visible", False)
+        if self.save_now():
+            self._save_geometry_now()
+            settings.put("carnet_visible", False)
         super().hideEvent(event)
 
     def closeEvent(self, event) -> None:
