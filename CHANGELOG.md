@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased — le Carnet
+
+### Added
+- **Le Carnet: a durable notepad beside the bubble.** Open it from the tray
+  (*Carnet*). Click in it and dictate with the same shortcut: when the Carnet
+  holds focus, the take is inserted straight into the document at the caret
+  captured at take-start — no clipboard, no paste, one undo step per take —
+  even if you click elsewhere while a slow take decodes. Selecting text before
+  speaking replaces it, as typing would. The bubble still previews above.
+  Each carnet is a plain Markdown `.md` file in a notebook folder (default
+  `~/.local/share/tuparles/carnet`, overridable in *Réglages › Carnet*), with
+  a default « Bloc » plus named documents (title edited in place, autosaved).
+  The writing surface styles Markdown inline: markers stay visible but dimmed
+  while the words they wrap are already styled (bold, headings, inline code,
+  lists, links); underscore emphasis is left alone so `snake_case` survives.
+  A « Lire » toggle shows the fully rendered document. Frameless dark glass in
+  the bubble's palette, draggable by the header, resizable, geometry
+  remembered, `Esc` buries it (saved), restores on launch if it was open.
+  Always-on-top by default; background opacity 75–100 % (default 93 %), body
+  text always opaque. Landing takes still go through `history.db`. Summoning
+  is the tray entry for now — no second global shortcut yet. Design record:
+  [docs/research/2026-12-20-carnet-design.md](docs/research/2026-12-20-carnet-design.md).
+
 ## Unreleased — dictation latency
 
 - Added opt-in **incremental decoding on Apple Silicon** in *Réglages ›

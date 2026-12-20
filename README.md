@@ -151,6 +151,15 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   curated built-in pack activates instantly — your own macros always take
   precedence. Everything you've got shows in `tuparles cheatsheet`. *(Radial
   activation still coming.)*
+- **Le Carnet, the durable notepad** — a frameless glass sibling of the bubble,
+  opened from the tray (*Carnet*). Click in it and dictate with the same
+  shortcut: the text lands directly at your caret — no clipboard, no paste, one
+  undo step per take — even if you click away while it decodes. Each carnet is
+  a plain Markdown file (a default « Bloc » plus named documents), styled inline
+  as you write (`**bold**` still shows its asterisks, dimmed, while the words
+  are bold) with a « Lire » toggle for the rendered view. Autosaved; `Esc`
+  buries it; notebook folder, opacity and always-on-top live in *Réglages ›
+  Carnet*. See [the design note](docs/research/2026-12-20-carnet-design.md).
 - **History & stats, local forever** — every take lands in SQLite with
   its telemetry (duration, decode time, words/min, detected language).
   `tuparles history "query"` searches it; `tuparles stats` shows your

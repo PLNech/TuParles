@@ -1,5 +1,11 @@
 [
   {
+    "id": "carnet-v1",
+    "subject": "Le Carnet V1 — durable multi-doc Markdown notepad as a third dictation delivery sink (feat/carnet)",
+    "completedAt": "2026-12-20",
+    "learnings": "A third delivery sink slotted into the existing pipeline because DeliveryTarget was already snapshotted at take-start: the Carnet only added `sink` + a live QTextCursor anchor, and the anchor must be validated by document identity (`anchor.document() is document`) — a per-instance uid collides (two Carnets both start at 1 and a foreign anchor silently writes into the wrong doc). Two Qt traps a blind verifier caught: QSyntaxHighlighter regex indices are Python code points while setFormat takes UTF-16 code units (one emoji shifts every range on the line), and corrupted geometry values overflow int32 QPoint during __init__ (guard before constructing, not just around int()). Inline Markdown = disjoint marker/content segments with base-format merging for headings/quotes; underscore emphasis is left unstyled for snake_case. On a failed save, abort doc switch/hide/close and show the error rather than reloading disk content over unsaved edits."
+  },
+  {
     "id": "s19-queue",
     "subject": "FIFO decode queue — decouple capture from decode (#14)",
     "completedAt": "2026-06-27",
