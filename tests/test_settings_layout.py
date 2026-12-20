@@ -183,3 +183,35 @@ class TestBatteryAwareToggle:
         dlg._battery_aware.setChecked(False)
         dlg._save()
         assert settings.get("battery_aware") is False
+
+
+class TestCarnetSettingsPage:
+    """The « Carnet » page: folder, glass opacity and always-on-top."""
+
+    def test_defaults_are_reflected(self, tmp_path, monkeypatch):
+        _qt(tmp_path, monkeypatch)
+        from tuparles.carnet import default_notebook_dir
+        from tuparles.settings_ui import SettingsDialog
+
+        dlg = SettingsDialog()
+        assert dlg._carnet_opacity.value() == 93
+        assert dlg._carnet_opacity_label.text() == "93 %"
+        assert dlg._carnet_always_on_top.isChecked() is True
+        assert dlg._carnet_dir.text() == ""
+        assert dlg._carnet_dir.placeholderText() == str(default_notebook_dir())
+
+    def test_carnet_settings_round_trip(self, tmp_path, monkeypatch):
+        _qt(tmp_path, monkeypatch)
+        from tuparles import settings
+        from tuparles.settings_ui import SettingsDialog
+
+        dlg = SettingsDialog()
+        folder = tmp_path / "mes-carnets"
+        dlg._carnet_dir.setText(str(folder))
+        dlg._carnet_opacity.setValue(80)
+        assert dlg._carnet_opacity_label.text() == "80 %"
+        dlg._carnet_always_on_top.setChecked(False)
+        dlg._save()
+        assert settings.get("notebook_dir") == str(folder)
+        assert settings.get("carnet_opacity") == 0.8
+        assert settings.get("carnet_always_on_top") is False

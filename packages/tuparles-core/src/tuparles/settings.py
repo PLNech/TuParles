@@ -319,6 +319,18 @@ _DEFAULTS: dict[str, object] = {
     # Default on; off (or `--no-repetition-guard`) keeps the raw decode.
     # Offline batch path only.
     "repetition_guard": True,
+    # Le Carnet: TuParles' durable notepad — framed by the bubble, but it stays.
+    # Each carnet is a plain Markdown file in `notebook_dir` ("" = the default
+    # under the XDG data home, never a Logseq vault). The glass background is
+    # `carnet_opacity` (0.75–1.0; body text stays fully opaque), the window is
+    # always-on-top by default, and its last geometry is remembered as
+    # {"x","y","w","h"}. `carnet_visible` restores an open Carnet at launch and
+    # is what Esc (bury, autosaved) flips back to False.
+    "notebook_dir": "",
+    "carnet_opacity": 0.93,
+    "carnet_always_on_top": True,
+    "carnet_geometry": None,
+    "carnet_visible": False,
 }
 
 

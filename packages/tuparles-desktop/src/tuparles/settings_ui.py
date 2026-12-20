@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -41,6 +42,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -206,6 +208,7 @@ class SettingsDialog(QDialog):
         self._build_language_page()
         self._build_bubble_page()
         self._build_writing_page()
+        self._build_carnet_page()
         self._build_model_page()
         self._build_decode_page()
         self._build_privacy_page()
@@ -436,6 +439,93 @@ class SettingsDialog(QDialog):
         self._clipboard_restore.setChecked(bool(settings.get("clipboard_restore")))
         layout.addWidget(self._clipboard_restore)
         layout.addStretch(1)
+
+    def _build_carnet_page(self) -> None:
+        """Le Carnet: notebook folder + glass opacity + always-on-top."""
+        layout = self._add_page("📓", "Carnet")
+        layout.addWidget(
+            _hint(
+                "« Le Carnet » est le bloc-notes de TuParles : la dictée s'écrit "
+                "directement dans le document, au curseur, sans presse-papiers ni "
+                "collage. Chaque carnet est un simple fichier Markdown. S'ouvre "
+                "depuis le menu de la barre des tâches (entrée « Carnet ») ; "
+                "<b>Échap</b> le range, tout est déjà sauvegardé."
+            )
+        )
+
+        layout.addWidget(_section("Dossier des carnets"))
+        self._carnet_dir = QLineEdit()
+        from tuparles.carnet import default_notebook_dir
+
+        self._carnet_dir.setPlaceholderText(str(default_notebook_dir()))
+        self._carnet_dir.setText(str(settings.get("notebook_dir") or ""))
+        self._carnet_dir.setToolTip(
+            "Dossier où sont enregistrés les carnets (.md). Vide = le dossier "
+            "par défaut de TuParles ; jamais automatiquement dans un coffre Logseq."
+        )
+        dir_row = QHBoxLayout()
+        dir_row.addWidget(self._carnet_dir, 1)
+        choose = QPushButton("Choisir…")
+        choose.clicked.connect(self._choose_carnet_dir)
+        dir_row.addWidget(choose)
+        layout.addLayout(dir_row)
+        layout.addWidget(
+            _hint(
+                "Vide, les carnets vivent dans les données de TuParles "
+                "(<code>~/.local/share/tuparles/carnet</code>). Tu peux pointer "
+                "vers un dossier existant de notes Markdown : « Bloc » y sera "
+                "créé au premier besoin, le reste n'est pas touché."
+            )
+        )
+
+        layout.addWidget(_section("Fenêtre"))
+        layout.addWidget(
+            _hint(
+                "Le fond vitreux reprend celui de la bulle ; le texte, lui, reste "
+                "toujours opaque pour lire longtemps sans se fatiguer."
+            )
+        )
+        layout.addWidget(_field_label("Opacité du fond (%)"))
+        opacity_row = QHBoxLayout()
+        self._carnet_opacity = QSlider(Qt.Horizontal)
+        self._carnet_opacity.setRange(75, 100)
+        try:
+            opacity_pct = round(float(settings.get("carnet_opacity")) * 100)
+        except (TypeError, ValueError):
+            opacity_pct = 93
+        self._carnet_opacity.setValue(max(75, min(100, opacity_pct)))
+        self._carnet_opacity.valueChanged.connect(self._update_carnet_opacity_label)
+        opacity_row.addWidget(self._carnet_opacity, 1)
+        self._carnet_opacity_label = QLabel(f"{self._carnet_opacity.value()} %")
+        self._carnet_opacity_label.setMinimumWidth(40)
+        opacity_row.addWidget(self._carnet_opacity_label)
+        layout.addLayout(opacity_row)
+
+        self._carnet_always_on_top = QCheckBox("Toujours au-dessus des autres fenêtres")
+        self._carnet_always_on_top.setToolTip(
+            "Le carnet reste visible pendant que tu dictes dans une autre "
+            "application. Décoche pour le laisser passer derrière."
+        )
+        self._carnet_always_on_top.setChecked(
+            settings.get("carnet_always_on_top") is not False
+        )
+        layout.addWidget(self._carnet_always_on_top)
+        layout.addStretch(1)
+
+    def _choose_carnet_dir(self) -> None:
+        start = self._carnet_dir.text().strip()
+        if not start:
+            from tuparles.carnet import default_notebook_dir
+
+            start = str(default_notebook_dir())
+        chosen = QFileDialog.getExistingDirectory(
+            self, "Choisir le dossier des carnets", start
+        )
+        if chosen:
+            self._carnet_dir.setText(chosen)
+
+    def _update_carnet_opacity_label(self, value: int) -> None:
+        self._carnet_opacity_label.setText(f"{value} %")
 
     def _build_model_page(self) -> None:
         """The model ladder (ported from the Android download picker).
@@ -961,6 +1051,9 @@ class SettingsDialog(QDialog):
         settings.put("bubble_max_width", self._ribbon_width.value() / 100)
         settings.put("bubble_lines", self._ribbon_lines.value())
         settings.put("bubble_font_pt", self._ribbon_font.value())
+        settings.put("notebook_dir", self._carnet_dir.text().strip())
+        settings.put("carnet_opacity", self._carnet_opacity.value() / 100)
+        settings.put("carnet_always_on_top", self._carnet_always_on_top.isChecked())
         telemetry.set_enabled(self._telemetry.isChecked())
         settings.put("pii_redact_history", self._redact.isChecked())
         settings.put("dev_recording", self._dev_recording.isChecked())
