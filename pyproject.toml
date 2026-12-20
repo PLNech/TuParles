@@ -184,5 +184,5 @@ ignore_missing_imports = true
 # QPainter.Antialiasing...) is correct at runtime but mypy can't resolve it.
 # Type-cleaning the UI layer is its own task; don't block CI on known noise.
 [[tool.mypy.overrides]]
-module = ["tuparles.tray", "tuparles.ui", "tuparles.settings_ui"]
+module = ["tuparles.carnet", "tuparles.tray", "tuparles.ui", "tuparles.settings_ui"]
 disable_error_code = ["attr-defined"]

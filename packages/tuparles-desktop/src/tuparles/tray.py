@@ -147,9 +147,11 @@ def frame_pose(
 
 class Tray(QObject):
     toggle_requested = Signal()
+    carnet_requested = Signal()
     restart_requested = Signal()
     quit_requested = Signal()
     view_changed = Signal(str)
+    settings_applied = Signal()
 
     def __init__(
         self,
@@ -172,6 +174,10 @@ class Tray(QObject):
         self._menu = QMenu()
         self._toggle_act = self._menu.addAction("Dicter")
         self._toggle_act.triggered.connect(self.toggle_requested.emit)
+
+        # Le Carnet's V1 door: the tray entry (no second global chord yet).
+        self._carnet_act = self._menu.addAction("Carnet")
+        self._carnet_act.triggered.connect(self.carnet_requested.emit)
 
         self._copy_act = self._menu.addAction("Copier la dernière")
         self._copy_act.triggered.connect(self._copy_last)
@@ -348,6 +354,8 @@ class Tray(QObject):
         self._sync_timer()
         self._refresh_tooltip()  # dev capture may have just been toggled
         self._show()  # reflect the change at once, if there is one
+        # Tell window-owning listeners (Le Carnet) to re-read their settings.
+        self.settings_applied.emit()
 
     def warn_permissions(self, labels: list[str]) -> None:
         """A missing TCC grant is a standing condition, so the tooltip carries

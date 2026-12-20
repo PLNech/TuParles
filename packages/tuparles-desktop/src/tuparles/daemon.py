@@ -135,12 +135,17 @@ def backend_shift_message(
 class Controller(QObject):
     """Owns recorder + engine + worker threads. Slots run on the GUI thread."""
 
-    def __init__(self, engine, recorder: Recorder, bubble, bridge: Bridge) -> None:
+    def __init__(
+        self, engine, recorder: Recorder, bubble, bridge: Bridge, carnet=None
+    ) -> None:
         super().__init__()
         self._engine = engine
         self._bubble = bubble
         self._bridge = bridge
         self._recorder = recorder
+        # Le Carnet (duck-typed): when it is the focused window at take-start
+        # the take lands in its buffer instead of pasting (see toggle/_deliver).
+        self._carnet = carnet
         self._engine_lock = threading.Lock()  # partials vs final decode
         self._partial_stop: threading.Event | None = None
         self._incremental: _IncrementalDecode | None = None
@@ -237,6 +242,17 @@ class Controller(QObject):
             # The event belongs to this take. A later start cannot clear it.
             stop_event = self._partial_stop = threading.Event()
             self._incremental = None
+            # Le Carnet preset: when the notepad holds focus at take-start the
+            # destination is its editor buffer — anchor the live cursor here on
+            # the GUI thread, before any decode, so the take lands where the
+            # caret was when the user started speaking.
+            preset: DeliveryTarget | None = None
+            if self._carnet is not None and self._carnet.is_active_target():
+                preset = DeliveryTarget(
+                    wm_class="carnet",
+                    sink="carnet",
+                    anchor=self._carnet.begin_take(),
+                )
             if getattr(self._engine, "supports_incremental", False) and settings.get(
                 "incremental_mlx"
             ):
@@ -254,7 +270,7 @@ class Controller(QObject):
             self._bridge.state.emit("recording")
             threading.Thread(
                 target=self._arm_capture,
-                args=(stop_event, self._preview_generation, self._incremental),
+                args=(stop_event, self._preview_generation, self._incremental, preset),
                 daemon=True,
                 name="arm-capture",
             ).start()
@@ -264,6 +280,7 @@ class Controller(QObject):
         stop_event: threading.Event,
         generation: int,
         incremental: _IncrementalDecode | None,
+        preset: DeliveryTarget | None = None,
     ) -> None:
         """Open the mic off the GUI thread, then say the take is armed.
 
@@ -271,9 +288,11 @@ class Controller(QObject):
         bubble is still fading in and has not taken focus. Captures class +
         (X11) window id, so a take can paste back where it was dictated even
         after focus moves. Empty fields fall back to a live read at delivery.
+        A Carnet preset is kept as-is: the worker must never overwrite it with
+        whatever window happens to hold focus once the mic opens.
         """
         try:
-            self._target = capture_target()
+            self._target = preset if preset is not None else capture_target()
             self._recorder.start()
             warm = getattr(self._engine, "warm", None)
             if callable(warm):
@@ -566,6 +585,13 @@ class Controller(QObject):
 
         `seq` is threaded into delivery so every `deliver:` log carries the take
         id — `journalctl | grep 'deliver:'` then tells the whole delivery story."""
+        if target.sink == "carnet" and self._carnet is not None:
+            # Le Carnet: straight into the document buffer — no clipboard, no
+            # paste, no Wayland bubble-hide. commit_from_worker only emits, so
+            # it is safe from the decode worker. If the Carnet is gone (None),
+            # fall through to normal delivery so the text is never lost.
+            self._carnet.commit_from_worker(text, target.anchor)
+            return
         if IS_WAYLAND:
             # Wayland can't refocus a window by id, and the bubble steals
             # focus, so hide it before the paste. macOS does not: the bubble
@@ -1044,6 +1070,7 @@ def run() -> None:
 
         print(f"TuParles {app_version()} — headless boot, log: {bootlog.LOG_FILE}")
 
+    from tuparles.carnet import Carnet
     from tuparles.hotkey import HotkeyListener
     from tuparles.tray import Tray
     from tuparles.ui import BubbleGroup
@@ -1132,7 +1159,8 @@ def run() -> None:
         view=settings.get("view"),
         backend_source=backend_source,
     )
-    controller = Controller(engine, recorder, bubble, bridge)
+    carnet = Carnet()  # Le Carnet: hidden until the tray opens it (or restored)
+    controller = Controller(engine, recorder, bubble, bridge, carnet=carnet)
     controller.start()  # spin up the decode-queue worker (#14)
 
     bridge.toggled.connect(controller.toggle_from_hotkey)
@@ -1154,6 +1182,11 @@ def run() -> None:
     tray.toggle_requested.connect(controller.toggle_from_tray)
     tray.view_changed.connect(bubble.set_view)
     tray.quit_requested.connect(app.quit)
+    tray.carnet_requested.connect(carnet.toggle_visible)
+    tray.settings_applied.connect(carnet.apply_settings)
+    app.aboutToQuit.connect(carnet.save_now)
+    if settings.get("carnet_visible"):
+        carnet.show_restored()
 
     def _restart() -> None:
         """Become a fresh daemon in place. execv swaps the process image,

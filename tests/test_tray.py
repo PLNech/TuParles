@@ -553,3 +553,22 @@ def test_recheck_clears_the_standing_note(make_tray, monkeypatch):
     )
     tray._recheck_permissions()
     assert tray._perm_note == ""
+
+
+def test_carnet_menu_action_emits_and_follows_dicter(make_tray):
+    tray, _ = make_tray()
+    labels = [action.text() for action in tray._menu.actions()]
+    assert "Carnet" in labels
+    assert labels.index("Carnet") == labels.index("Dicter") + 1
+    emitted = []
+    tray.carnet_requested.connect(lambda: emitted.append(True))
+    tray._carnet_act.trigger()
+    assert emitted == [True]
+
+
+def test_apply_live_settings_emits_settings_applied(make_tray):
+    tray, _ = make_tray()
+    fired = []
+    tray.settings_applied.connect(lambda: fired.append(True))
+    tray.apply_live_settings()
+    assert fired == [True]

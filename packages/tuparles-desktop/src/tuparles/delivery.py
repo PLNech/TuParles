@@ -93,6 +93,11 @@ class DeliveryTarget:
     # it first, so a click or Cmd-Tab onto TuParles mid-chord still delivers
     # into the app the user was dictating into.
     pid: str = ""
+    # Le Carnet sink: "carnet" delivers straight into the notebook buffer (no
+    # clipboard, no paste), at the live QTextCursor captured at take-start.
+    # Empty = the normal OS paste path.
+    sink: str = ""
+    anchor: object = None
 
 
 def capture_target() -> DeliveryTarget:
