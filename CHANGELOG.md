@@ -33,6 +33,17 @@
   now surfaces `osascript`'s stderr (missing Accessibility, target no longer
   frontmost) instead of a truncated `CalledProcessError` repr that hid the
   cause.
+- **The macOS installer now signs the finished bundle with a stable TCC
+  identity.** It used to run `codesign` before writing `Info.plist`,
+  `tuparles-boot.py` and the icon, so the seal was invalid
+  (`codesign --verify`: "a sealed resource is missing or invalid"), and its
+  adhoc signature's designated requirement was just the binary's cdhash. When
+  the binary changed, TCC kept the old grant (`Failed to match existing code
+  requirement … cdhash H"…"`) while System Settings still showed Accessibility
+  on — so paste silently fell back to the clipboard. Signing last and pinning
+  `designated => identifier "pl.nech.tuparles"` makes the grant survive
+  rebuilds. Existing installs must remove and re-add TuParles in Accessibility
+  once after reinstalling.
 - **Tray « Redémarrer » works from the macOS app bundle.** The bundle's
   embedded-Python stub leaves `sys.argv[0]` empty, so restarting raised
   `ValueError: execv() arg 2 first element cannot be empty` and the daemon

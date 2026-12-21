@@ -100,6 +100,19 @@ def test_install_script_substitutes_version_and_carries_no_copy():
     assert not re.search(r"<string>\d+\.\d+\.\d+</string>", text)
 
 
+def test_install_script_signs_the_finished_bundle_with_a_stable_requirement():
+    """TCC keys adhoc grants to cdhash unless a designated requirement names
+    the bundle identifier. Signing before Resources/Info.plist also broke the
+    seal (`codesign --verify` failed), and the stale cdhash entry made paste
+    fail with Accessibility already toggled on."""
+    text = (ROOT / "scripts" / "install_macos_app.sh").read_text(encoding="utf-8")
+    sign = text.index("codesign --force --sign -")
+    assert sign > text.index('cat > "$APP/Contents/Info.plist"')
+    assert sign > text.index('"$RES/tuparles.icns"')
+    assert '--requirements \'=designated => identifier "pl.nech.tuparles"\'' in text
+    assert "codesign --verify --deep --strict" in text
+
+
 def test_the_packaged_version_ships_in_the_wheel():
     data = tomllib.loads(
         (ROOT / "packages" / "tuparles-desktop" / "pyproject.toml").read_text(

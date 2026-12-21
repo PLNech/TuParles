@@ -52,13 +52,6 @@ STUB="$REPO/scripts/macos_app_main.m"
   $("$PYCFG" --cflags --ldflags --embed) -lpython3.13
 chmod 755 "$MACOS/TuParles"
 
-# Re-sign with an explicit identifier. clang's linker-signed adhoc signature
-# carries Identifier=TuParles (it ignores CFBundleIdentifier) and no usable
-# designated requirement, so TCC keys grants to the cdhash: they die on
-# relaunch and every rebuild. An explicit adhoc signature with the bundle
-# identifier gives TCC a stable identity — grant once, keep across rebuilds.
-codesign --force --sign - --identifier pl.nech.tuparles "$APP" >/dev/null
-
 # Editable installs live in the checkout, not in site-packages. Take the
 # interpreter's own path so a poetry relink is picked up on reinstall.
 PATHS="$("$VENV/bin/python" -c 'import sys; print("\n".join(p for p in sys.path if p))')"
@@ -140,6 +133,23 @@ cat > "$APP/Contents/Info.plist" << EOF
 </dict>
 </plist>
 EOF
+
+# Sign LAST, once every sealed file (Info.plist, boot script, icon) exists.
+# Signing before writing Resources left the bundle with an unbound Info.plist
+# and `codesign --verify` failing "sealed resource is missing or invalid";
+# tccd could not match its grants against that broken seal.
+#
+# Also pin a designated requirement on the bundle identifier. An adhoc
+# signature with only --identifier still gets `designated => cdhash H"…"`:
+# every rebuild swaps the binary's cdhash and TCC silently ignores the old
+# Accessibility/Input Monitoring grants (the 2026-12-21 "already on but paste
+# fails" bug — tccd logged `Failed to match existing code requirement`).
+# The identifier-only requirement gives TCC a stable identity across rebuilds.
+codesign --force --sign - \
+  --identifier pl.nech.tuparles \
+  --requirements '=designated => identifier "pl.nech.tuparles"' \
+  "$APP" >/dev/null
+codesign --verify --deep --strict "$APP"
 
 # Ask Spotlight to notice the new bundle without a full reindex.
 mdimport "$APP" 2>/dev/null || true
