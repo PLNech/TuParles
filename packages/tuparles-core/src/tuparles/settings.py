@@ -177,6 +177,12 @@ _DEFAULTS: dict[str, object] = {
     # from a shell by window class — so dictating into Claude Code, set
     # "shift-enter" here. It's a setting: safe default, total override.
     "newline_mode": "auto",
+    # Paste the final transcript into the focused app automatically. On (the
+    # default) is the whole point of push-to-talk. Off leaves the transcript on
+    # the clipboard instead and sends no keystroke, so you paste it yourself
+    # (Cmd+V / Ctrl+V). The clipboard snapshot/restore below never removes the
+    # dictation when this is off: the clipboard is the delivery then.
+    "auto_paste": True,
     # Where a take pastes once decode runs off the capture thread (#14). With the
     # FIFO queue a take can finish decoding AFTER focus moved on (you spoke into
     # A, switched to B, A's decode lands). "origin" (default) refocuses the

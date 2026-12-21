@@ -95,6 +95,7 @@ class TestSettingsStillRoundTrip:
         dlg._far_field_gain.setChecked(True)
         dlg._tray_anim.setChecked(False)  # Bulle page
         dlg._clipboard_restore.setChecked(True)  # Écriture page
+        dlg._auto_paste.setChecked(False)  # Écriture page
         dlg._ribbon_lines.setValue(3)
         dlg._save()
 
@@ -102,7 +103,22 @@ class TestSettingsStillRoundTrip:
         assert settings.get("far_field_gain") is True
         assert settings.get("tray_animation") is False
         assert settings.get("clipboard_restore") is True
+        assert settings.get("auto_paste") is False
         assert settings.get("bubble_lines") == 3
+
+    def test_auto_paste_defaults_on_and_is_discoverable(self, tmp_path, monkeypatch):
+        """Smart default on, total override: shipped on, checkbox in Réglages ›
+        Écriture, round-trips off."""
+        _qt(tmp_path, monkeypatch)
+        from tuparles import settings
+        from tuparles.settings_ui import SettingsDialog
+
+        assert settings._DEFAULTS["auto_paste"] is True
+        dlg = SettingsDialog()
+        assert dlg._auto_paste.isChecked() is True
+        dlg._auto_paste.setChecked(False)
+        dlg._save()
+        assert settings.get("auto_paste") is False
 
     def test_mic_is_stored_by_id_not_label(self, tmp_path, monkeypatch):
         _qt(tmp_path, monkeypatch)

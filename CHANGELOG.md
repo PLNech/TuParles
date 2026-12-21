@@ -22,8 +22,17 @@
   text always opaque. Landing takes still go through `history.db`. Summoning
   is the tray entry for now — no second global shortcut yet. Design record:
   [docs/research/2026-12-20-carnet-design.md](docs/research/2026-12-20-carnet-design.md).
+- **Auto-paste is a setting.** *Réglages › Écriture › « Coller automatiquement
+  après la dictée »* (on by default), backed by `auto_paste` in
+  `settings.json`. Off copies the transcript to the clipboard and sends no
+  paste keystroke — no clipboard snapshot/restore either, since the clipboard
+  is then the delivery.
 
 ### Fixed
+- **A failed macOS paste logs the real reason.** The System Events fallback
+  now surfaces `osascript`'s stderr (missing Accessibility, target no longer
+  frontmost) instead of a truncated `CalledProcessError` repr that hid the
+  cause.
 - **Tray « Redémarrer » works from the macOS app bundle.** The bundle's
   embedded-Python stub leaves `sys.argv[0]` empty, so restarting raised
   `ValueError: execv() arg 2 first element cannot be empty` and the daemon

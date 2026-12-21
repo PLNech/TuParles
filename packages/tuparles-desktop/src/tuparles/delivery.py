@@ -299,16 +299,21 @@ def deliver(
 ) -> None:
     if not text:
         return
-    global _injected_chars
-    _injected_chars += len(text)
     # Back-compat: a bare wm_class string still works (older callers, tests).
     if isinstance(target, str):
         target = DeliveryTarget(wm_class=target)
     elif target is None:
         target = DeliveryTarget()
     t0 = time.monotonic()
+    # "auto_paste" off = clipboard-only delivery: set the transcript and send
+    # no keystroke. Explicitly `is not False` so an absent/failed read keeps
+    # the shipped default (on), never silently turning auto-paste off.
+    auto_paste = settings.get("auto_paste") is not False
     # Snapshot the user's clipboard first, when asked AND it's safely text (#28).
-    restore = from_clipboard() if settings.get("clipboard_restore") else None
+    # With auto-paste off the clipboard IS the delivery, so never restore it.
+    restore = (
+        from_clipboard() if auto_paste and settings.get("clipboard_restore") else None
+    )
     # Initial set stays UNGUARDED on purpose: the paste below depends on it, so
     # if it raises (xsel gone/timeout), the take SHOULD fail loudly — deliver()
     # aborts and the daemon's recovery belt copies the partial (see daemon.py
@@ -319,7 +324,16 @@ def deliver(
     try:
         to_clipboard(text)
         t1 = time.monotonic()
-        _type_into_focus(text, target, before_paste, seq=seq)
+        if auto_paste:
+            global _injected_chars
+            _injected_chars += len(text)
+            _type_into_focus(text, target, before_paste, seq=seq)
+        else:
+            hint = "Cmd+V" if macos else "Ctrl+V"
+            print(
+                f"deliver: {_seq_tag(seq)}auto-paste désactivé — transcript au "
+                f"presse-papiers, colle avec {hint}"
+            )
     finally:
         t2 = time.monotonic()
         if macos:
@@ -853,8 +867,17 @@ def _macos_paste(seq: "int | None" = None, pid: str = "") -> None:
                 env=locale_env.utf8_env(),
             )
     except Exception as exc:
+        # Surface the child's own stderr — the CalledProcessError repr stops
+        # at the truncated command and hides the reason (missing Accessibility,
+        # target no longer frontmost, …).
+        detail = str(exc)
+        if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:
+            stderr = exc.stderr
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", "replace")
+            detail = " ".join(stderr.split()) or detail
         print(
-            f"deliver: {_seq_tag(seq)}paste macOS échoué ({str(exc)[:80]}) — "
+            f"deliver: {_seq_tag(seq)}paste macOS échoué ({detail[:180]}) — "
             f"transcript au presse-papiers, colle avec Cmd+V "
             f"(Réglages Système › Confidentialité › Accessibilité)"
         )

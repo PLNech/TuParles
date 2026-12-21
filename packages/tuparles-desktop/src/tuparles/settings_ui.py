@@ -429,11 +429,26 @@ class SettingsDialog(QDialog):
         layout.addWidget(_section("Livraison"))
         layout.addWidget(
             _hint(
+                "Par défaut, TuParles colle la dictée dans le champ qui a le focus "
+                "dès le décodage terminé. Décoché, rien n'est collé : le texte "
+                "reste dans le presse-papiers et tu fais Cmd+V (Ctrl+V) toi-même."
+            )
+        )
+        self._auto_paste = QCheckBox("Coller automatiquement après la dictée")
+        self._auto_paste.setChecked(settings.get("auto_paste") is not False)
+        self._auto_paste.setToolTip(
+            "Décoché, TuParles copie seulement la dictée dans le presse-papiers "
+            "et n'envoie aucune combinaison de touches."
+        )
+        layout.addWidget(self._auto_paste)
+        layout.addWidget(
+            _hint(
                 "TuParles colle via le presse-papiers, ce qui écrase ce que tu avais "
                 "copié. Coché, on le sauvegarde et on le remet après le collage, "
                 "uniquement s'il s'agit de texte (jamais une image ou des fichiers, "
                 "qu'un retour en texte détruirait). Contrepartie : le texte dicté "
-                "n'est plus laissé dans le presse-papiers pour un re-collage manuel."
+                "n'est plus laissé dans le presse-papiers pour un re-collage manuel. "
+                "Sans objet quand le collage automatique est désactivé."
             )
         )
         self._clipboard_restore = QCheckBox("Préserver le presse-papiers")
@@ -1050,6 +1065,7 @@ class SettingsDialog(QDialog):
         settings.put("quiet_rescue", self._quiet_rescue.isChecked())
         settings.put("speech_leveler", self._speech_leveler.isChecked())
         settings.put("far_field_gain", self._far_field_gain.isChecked())
+        settings.put("auto_paste", self._auto_paste.isChecked())
         settings.put("clipboard_restore", self._clipboard_restore.isChecked())
         settings.put("bubble_screen", self._screen.currentData())
         settings.put("bubble_max_width", self._ribbon_width.value() / 100)

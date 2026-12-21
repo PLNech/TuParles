@@ -132,7 +132,10 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   always set as backup — and *Réglages* can **preserve and restore** it around
   a take (off by default), so a dictation doesn't clobber what you'd copied. It
   only ever restores genuine text: an image or file list on the clipboard is
-  left untouched rather than destroyed by a text-only write-back.
+  left untouched rather than destroyed by a text-only write-back. Auto-paste is
+  on by default and can be turned off in *Réglages › Écriture* (*« Coller
+  automatiquement après la dictée »*): TuParles then only copies the transcript
+  to the clipboard and sends no keystroke, so you paste it yourself.
 - **Cleanup that knows its place** — spoken punctuation ("virgule",
   "point", "new line") in both languages, a personal lexicon for your
   jargon, and deterministic collapse of Whisper repetition loops. No AI

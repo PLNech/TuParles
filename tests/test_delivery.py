@@ -1199,6 +1199,63 @@ class TestClipboardRestore:
             delivery.deliver("dictée", "code")
 
 
+class TestAutoPaste:
+    """« Coller automatiquement »: on by default; off leaves the transcript on
+    the clipboard and sends no keystroke. The clipboard is never restored when
+    it IS the delivery."""
+
+    def _wire(self, monkeypatch, settings_map):
+        monkeypatch.setattr(delivery.settings, "get", lambda k: settings_map.get(k))
+        clips: list[str] = []
+        injections: list[tuple] = []
+        snapshots: list[bool] = []
+        monkeypatch.setattr(delivery, "to_clipboard", lambda t: clips.append(t))
+        monkeypatch.setattr(
+            delivery, "from_clipboard", lambda: snapshots.append(True) or "OLD"
+        )
+        monkeypatch.setattr(
+            delivery,
+            "_type_into_focus",
+            lambda *a, **k: injections.append((a, k)),
+        )
+        monkeypatch.setattr(delivery.time, "sleep", lambda *_: None)
+        return clips, injections, snapshots
+
+    def test_absent_key_keeps_the_shipped_default_on(self, monkeypatch):
+        clips, injections, _ = self._wire(
+            monkeypatch, {"newline_mode": "auto", "clipboard_restore": False}
+        )
+        delivery.deliver("dictée", "code")
+        assert clips == ["dictée"]
+        assert len(injections) == 1  # None is not False → still pastes
+
+    def test_off_copies_to_clipboard_and_never_pastes(self, monkeypatch, capsys):
+        clips, injections, snapshots = self._wire(
+            monkeypatch,
+            {
+                "newline_mode": "auto",
+                "clipboard_restore": True,  # ignored: clipboard is the delivery
+                "auto_paste": False,
+            },
+        )
+        delivery.deliver("dictée", "code", seq=7)
+        assert clips == ["dictée"]
+        assert injections == []
+        assert snapshots == []  # never snapshot/restore the clipboard we deliver to
+        out = capsys.readouterr().out
+        assert "auto-paste désactivé" in out and "#7" in out
+        assert "presse-papiers" in out
+
+    def test_on_pastes_normally(self, monkeypatch):
+        clips, injections, _ = self._wire(
+            monkeypatch,
+            {"newline_mode": "auto", "clipboard_restore": False, "auto_paste": True},
+        )
+        delivery.deliver("dictée", "code")
+        assert clips == ["dictée"]
+        assert len(injections) == 1
+
+
 class TestClipboardEncoding:
     """The accented-paste mojibake: explicit UTF-8 bytes AND a UTF-8 child
     locale.
