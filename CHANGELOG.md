@@ -84,6 +84,15 @@
   the real bundle executable (`_NSGetExecutablePath`, falling back to
   `sys.executable`); CLI launches are unchanged.
 
+- **A GPU that was absent at launch no longer pins the daemon to CPU until a
+  restart.** When the CUDA engine could not be built at startup (hybrid laptop
+  in `prime-select intel`, nvidia driver not loaded yet), `load_engine` handed
+  back a bare CPU engine with no way back: one daemon sat on CPU for 2.9 days
+  after the card became available. `ResilientEngine` now survives the failed
+  start on CPU and, on later takes, retries the GPU once the kernel driver is
+  loaded (a `/proc` read, no CUDA touched), at most once a minute. A box with
+  no GPU pays nothing.
+
 ## 0.7.1 — 2026-12-18 · the GPU really lets go
 
 ### Changed

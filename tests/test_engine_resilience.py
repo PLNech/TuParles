@@ -429,3 +429,69 @@ class TestBatteryAware:
         assert eng.active_backend == "gpu"
         assert eng.transcribe(AUDIO).text == "cpu"  # the final honours it
         assert eng.cpu_reason == "battery"
+
+
+class TestAbsentGpuAtStartup:
+    """A card missing at launch (hybrid laptop in `prime-select intel`, driver
+    not loaded) must not pin the daemon to CPU for good: it comes back on a
+    later take once the driver is there, bounded by a retry throttle."""
+
+    @staticmethod
+    def _engine(monkeypatch, driver):
+        from tuparles import engine as eng_mod
+
+        calls = {"n": 0, "up": False}
+
+        def gpu_factory():
+            calls["n"] += 1
+            if not calls["up"]:
+                raise RuntimeError("no CUDA-capable device is detected")
+            return FakeGpu()
+
+        monkeypatch.setattr(eng_mod, "nvidia_driver_loaded", lambda: driver["on"])
+        eng = ResilientEngine(gpu_factory=gpu_factory, cpu_factory=FakeCpu)
+        return eng, calls
+
+    def test_startup_without_a_card_is_cpu_but_still_resilient(self, monkeypatch):
+        eng, _ = self._engine(monkeypatch, {"on": False})
+        assert eng.active_backend == "cpu"
+        assert eng.cpu_reason == "failure"
+        assert eng.transcribe(AUDIO).text == "cpu"
+
+    def test_no_driver_means_no_retry_at_all(self, monkeypatch):
+        eng, calls = self._engine(monkeypatch, {"on": False})
+        eng._last_gpu_try -= 3600
+        eng.transcribe(AUDIO)
+        assert calls["n"] == 1  # only the startup attempt
+
+    def test_driver_appears_and_the_next_take_is_on_gpu(self, monkeypatch):
+        driver = {"on": False}
+        eng, calls = self._engine(monkeypatch, driver)
+        driver["on"], calls["up"] = True, True
+        eng._last_gpu_try -= 61
+        assert eng.transcribe(AUDIO).text == "gpu"
+        assert eng.active_backend == "gpu" and eng.cpu_reason is None
+
+    def test_a_failing_retry_is_throttled(self, monkeypatch):
+        eng, calls = self._engine(monkeypatch, {"on": True})
+        eng.transcribe(AUDIO)  # inside the throttle window: no retry
+        assert calls["n"] == 1
+        eng._last_gpu_try -= 61
+        eng.transcribe(AUDIO)  # window over: one retry, which fails
+        eng.transcribe(AUDIO)  # and the window restarts
+        assert calls["n"] == 2
+        assert eng.active_backend == "cpu"
+
+    def test_prefer_cpu_blocks_the_retry(self, monkeypatch):
+        from tuparles import settings
+
+        driver = {"on": True}
+        eng, calls = self._engine(monkeypatch, driver)
+        calls["up"] = True
+        eng._last_gpu_try -= 61
+        settings.put("prefer_cpu", True)
+        try:
+            assert eng.transcribe(AUDIO).text == "cpu"
+            assert calls["n"] == 1
+        finally:
+            settings.put("prefer_cpu", False)

@@ -22,6 +22,7 @@ import gc
 import importlib
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1194,6 +1195,17 @@ def _cpu_fallback_factory():
         return QwenCpuEngine()
 
 
+GPU_RETRY_S = 60.0  # min gap between retries of a GPU that was absent at startup
+
+
+def nvidia_driver_loaded() -> bool:
+    """Cheap "could CUDA work now?" gate: the kernel module is loaded. Linux
+    only; elsewhere answer True and let the throttle bound the retries."""
+    if not sys.platform.startswith("linux"):
+        return True
+    return Path("/proc/driver/nvidia/version").exists()
+
+
 def _default_gpu_factory():
     """The CUDA engine, in a child process when idle unload is on (the only way
     the dGPU can power down between takes — see gpu_worker.py), in-process when
@@ -1246,7 +1258,25 @@ class ResilientEngine:
         # GpuEngine() preloads the CUDA libs and allocates VRAM *in its
         # constructor*, so "build it, then fall back" would still take the
         # memory the user is trying to leave free. Lazy is the whole feature.
-        self._gpu = None if self._on_cpu else gpu_factory()
+        # A card that is absent at startup (hybrid laptop in `prime-select intel`,
+        # driver not loaded yet) is not a dead card: stay a ResilientEngine on
+        # CPU and retry on later takes (`_retry_absent_gpu`). Returning a bare CPU
+        # engine from `load_engine` instead pinned the daemon to CPU for days
+        # after the driver came back.
+        self._gpu_absent = False
+        self._last_gpu_try = time.monotonic()
+        self._gpu = None
+        if not self._on_cpu:
+            try:
+                self._gpu = gpu_factory()
+            except Exception as exc:
+                self._on_cpu = True
+                self._on_cpu_reason = "failure"
+                self._gpu_absent = True
+                print(
+                    f"GPU engine unavailable ({str(exc)[:120]}); CPU for now, "
+                    f"the GPU is retried on a later take"
+                )
         # Idle unload (setting `gpu_idle_unload_s`): after N s with no GPU decode
         # the CUDA engine is dropped so the dGPU can power down; the next take
         # rebuilds it lazily (warm() starts that while the user is still
@@ -1417,6 +1447,8 @@ class ResilientEngine:
                 print("CPU préféré (Réglages) : le GPU est libéré")
         elif source and self._on_cpu_reason == "preference":
             self._preference_source = source  # e.g. unplugged with the box ticked
+        elif not source and self._gpu_absent:
+            self._retry_absent_gpu()
         elif not source and self._on_cpu_reason == "preference":
             self._preference_source = None
             if self._rebuild_gpu():
@@ -1426,6 +1458,25 @@ class ResilientEngine:
             else:
                 self._on_cpu_reason = "failure"
                 print("Préférence CPU levée mais le GPU ne répond pas, on reste CPU")
+
+    def _retry_absent_gpu(self) -> None:
+        """The card was missing at startup: look again, cheaply, at take time.
+
+        Gated twice so a box that really has no GPU never pays for it: the
+        driver must be loaded (a /proc read, no CUDA touched), and a failed
+        attempt waits `GPU_RETRY_S` before the next. Success returns the session
+        to the GPU exactly like lifting a CPU preference does.
+        """
+        now = time.monotonic()
+        if now - self._last_gpu_try < GPU_RETRY_S or not nvidia_driver_loaded():
+            return
+        self._last_gpu_try = now
+        if self._rebuild_gpu():
+            self._on_cpu = False
+            self._on_cpu_reason = None
+            self._gpu_absent = False
+            self._last_gpu_use = now
+            print("GPU apparu : retour au GPU")
 
     # -- idle unload ---------------------------------------------------------
 
