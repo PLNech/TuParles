@@ -23,6 +23,14 @@
   is the tray entry for now — no second global shortcut yet. Design record:
   [docs/research/2026-12-20-carnet-design.md](docs/research/2026-12-20-carnet-design.md).
 
+### Fixed
+- **Tray « Redémarrer » works from the macOS app bundle.** The bundle's
+  embedded-Python stub leaves `sys.argv[0]` empty, so restarting raised
+  `ValueError: execv() arg 2 first element cannot be empty` and the daemon
+  kept running the old code. When `argv[0]` is missing, restart now resolves
+  the real bundle executable (`_NSGetExecutablePath`, falling back to
+  `sys.executable`); CLI launches are unchanged.
+
 ## Unreleased — dictation latency
 
 - Added opt-in **incremental decoding on Apple Silicon** in *Réglages ›

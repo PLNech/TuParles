@@ -1,5 +1,11 @@
 [
   {
+    "id": "macos-restart-argv0",
+    "subject": "Tray Redémarrer crashed on the macOS .app bundle: embedded Python never populates sys.argv (empty argv[0])",
+    "completedAt": "2026-12-21",
+    "learnings": "The .app stub (macos_app_main.m) calls Py_Initialize + PyRun_SimpleFileEx without PySys_SetArgv, so sys.argv == [''] and `os.execv(sys.argv[0], sys.argv)` raised ValueError on every click while the daemon stayed up on old code — visible only because a reload was needed. Restart now falls back to _NSGetExecutablePath via ctypes (the kernel knows the bundle binary even when argv doesn't), then sys.executable; a regression test pins the empty-argv shape without needing the bundle."
+  },
+  {
     "id": "carnet-v1",
     "subject": "Le Carnet V1 — durable multi-doc Markdown notepad as a third dictation delivery sink (feat/carnet)",
     "completedAt": "2026-12-20",
