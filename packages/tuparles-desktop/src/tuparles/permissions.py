@@ -18,9 +18,43 @@ import sys
 import threading
 
 # Labels the user sees, in the order Réglages Système lists the panes.
-_LISTEN = "Moniteur d'entrée (le raccourci)"
-_MIC = "Micro"
-_AX = "Accessibilité (le collage auto)"
+LISTEN_LABEL = "Moniteur d'entrée (le raccourci)"
+MIC_LABEL = "Micro"
+ACCESSIBILITY_LABEL = "Accessibilité (le collage auto)"
+_LISTEN = LISTEN_LABEL
+_MIC = MIC_LABEL
+_AX = ACCESSIBILITY_LABEL
+
+# Deep links to each grant's exact System Settings pane.
+GRANT_PANES = {
+    LISTEN_LABEL: (
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+    ),
+    MIC_LABEL: (
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+    ),
+    ACCESSIBILITY_LABEL: (
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    ),
+}
+
+
+def running_in_app_bundle() -> bool:
+    """Whether this process is the TuParles.app bundle, not a terminal CLI.
+
+    TCC keys grants to the requesting process: `poetry run tuparles doctor`
+    probes Terminal/Python's grants, not the bundle's, so diagnostics must
+    label that distinction instead of reporting a false grant state.
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        from Foundation import NSBundle
+
+        return NSBundle.mainBundle().bundleIdentifier() == "pl.nech.tuparles"
+    except Exception:
+        return False
+
 
 # AVCaptureDevice.authorizationStatusForMediaType_: 3 = authorized,
 # 2 = denied, 1 = restricted, 0 = not determined.

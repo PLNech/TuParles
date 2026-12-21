@@ -32,6 +32,15 @@
   for a grant already denied — which macOS will not prompt for again — opens
   the exact System Settings pane instead, so a reflex Deny stays recoverable
   without editing settings by hand.
+- **Readiness probe and visible setup warnings.** At boot the daemon now
+  probes live permissions + `capability.probe()` (`readiness.py`), logs
+  `readiness:`, and surfaces each blocking gap with its exact fix through a
+  native macOS notification and the bubble — not only the tray tooltip, which
+  a menu-bar manager can hide. *Réglages › Dev* gets a live **Diagnostic de
+  la dictée** panel (Revérifier, Demander les autorisations…, Copier le
+  rapport). `tuparles doctor` now verifies the bundle's `codesign` seal and
+  stable TCC requirement, and stops presenting the terminal process's grants
+  as the app's.
 
 ### Fixed
 - **A failed macOS paste logs the real reason.** The System Events fallback

@@ -1262,6 +1262,26 @@ def run() -> None:
     if perm_missing:
         tray.warn_permissions(perm_missing)
 
+    # Cross-env capability report (#29): probe what this box can actually do and
+    # log it ONCE, so a gap (an absent xdotool subcommand, no paste tool) is
+    # visible at boot instead of surfacing later as a failed paste. Verbose
+    # per-tool breakdown when dev mode is on (the contributor surface, #8).
+    from tuparles import capability, readiness
+
+    caps = capability.probe()
+    print(caps.report(verbose=takes.dev_recording_enabled()))
+    issues = readiness.check(caps=caps)
+    if issues:
+        print(f"readiness: {readiness.describe(issues)}")
+        # The tray can be hidden by a menu-bar manager (Ice) — never make it
+        # the only voice. A native notification + bubble survive that.
+        if IS_MACOS:
+            _macos_notify(
+                "TuParles — configuration incomplète",
+                readiness.notification_text(issues),
+            )
+        bridge.status.emit(readiness.bubble_text(issues))
+
     listener = HotkeyListener(
         on_toggle=bridge.toggled.emit,
         on_combo_release=bridge.combo_released.emit,
@@ -1271,14 +1291,6 @@ def run() -> None:
     app.aboutToQuit.connect(listener.stop)
     chord = "Right Option + Right Command" if IS_MACOS else "Right Ctrl + Right Alt"
     print(f"TuParles daemon up: {chord} to dictate. Ctrl-C quits.")
-
-    # Cross-env capability report (#29): probe what this box can actually do and
-    # log it ONCE, so a gap (an absent xdotool subcommand, no paste tool) is
-    # visible at boot instead of surfacing later as a failed paste. Verbose
-    # per-tool breakdown when dev mode is on (the contributor surface, #8).
-    from tuparles import capability
-
-    print(capability.probe().report(verbose=takes.dev_recording_enabled()))
 
     # Launch reminder (#8): raw-audio capture writes your UNREDACTED voice to
     # disk, so never let it run unannounced. The tray's red dot is the standing

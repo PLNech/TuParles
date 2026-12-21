@@ -34,6 +34,85 @@ def test_login_item_check_never_prompts(monkeypatch) -> None:
     assert rows[0][0] == "?"  # no ticket → warning, not a failed install
 
 
+def test_grants_row_is_honest_about_cli_identity(monkeypatch) -> None:
+    """Running doctor from a terminal probes Terminal/Python's TCC grants, not
+    TuParles.app's (TCC keys grants to the requesting process). It must say so
+    instead of printing a misleading red MISSING row."""
+    from tuparles import permissions
+    from tuparles.doctor import _check_grants
+
+    monkeypatch.setattr(permissions, "running_in_app_bundle", lambda: False)
+    rows: list[tuple[str, str, str]] = []
+    _check_grants(rows)
+    assert rows[0][0] == "?"
+    assert "CLI process" in rows[0][2] and "TuParles.app" in rows[0][2]
+
+
+def test_grants_row_reports_real_state_inside_the_bundle(monkeypatch) -> None:
+    from tuparles import permissions
+    from tuparles.doctor import _check_grants
+
+    monkeypatch.setattr(permissions, "running_in_app_bundle", lambda: True)
+    monkeypatch.setattr(
+        permissions,
+        "macos_grant_status",
+        lambda: {permissions.ACCESSIBILITY_LABEL: True, permissions.MIC_LABEL: False},
+    )
+    rows: list[tuple[str, str, str]] = []
+    _check_grants(rows)
+    assert [row[0] for row in rows] == ["✓", "✗"]
+
+
+def test_bundle_signature_check_flags_broken_seal_and_cdhash_identity(
+    monkeypatch,
+) -> None:
+    import subprocess
+
+    from tuparles import doctor
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda _: "/usr/bin/codesign")
+
+    def fake_run(argv, **kwargs):
+        if "--verify" in argv:
+            return subprocess.CompletedProcess(
+                argv, 1, stdout="", stderr="sealed resource is missing or invalid"
+            )
+        return subprocess.CompletedProcess(
+            argv, 0, stdout='designated => cdhash H"abcd"', stderr=""
+        )
+
+    monkeypatch.setattr(doctor.subprocess, "run", fake_run)
+    rows: list[tuple[str, str, str]] = []
+    doctor._check_bundle_signature(rows, Path("/Applications/TuParles.app"))
+    marks = {subject: (mark, detail) for mark, subject, detail in rows}
+    assert marks["signature"][0] == "✗"
+    assert "sealed resource" in marks["signature"][1]
+    assert marks["TCC identity"][0] == "?"
+    assert "cdhash" in marks["TCC identity"][1]
+
+
+def test_bundle_signature_check_accepts_stable_identifier_requirement(
+    monkeypatch,
+) -> None:
+    import subprocess
+
+    from tuparles import doctor
+
+    monkeypatch.setattr(doctor.shutil, "which", lambda _: "/usr/bin/codesign")
+
+    def fake_run(argv, **kwargs):
+        out = 'designated => identifier "pl.nech.tuparles"' if "-r" in argv else ""
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(doctor.subprocess, "run", fake_run)
+    rows: list[tuple[str, str, str]] = []
+    doctor._check_bundle_signature(rows, Path("/Applications/TuParles.app"))
+    marks = {subject: (mark, detail) for mark, subject, detail in rows}
+    assert marks["signature"][0] == "✓"
+    assert marks["TCC identity"][0] == "✓"
+    assert "identifier pl.nech.tuparles" in marks["TCC identity"][1]
+
+
 def test_version_row_reports_the_running_code(monkeypatch) -> None:
     import importlib.metadata
 

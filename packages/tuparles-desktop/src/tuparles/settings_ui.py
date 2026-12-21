@@ -23,7 +23,8 @@ restart.
 import math
 import threading
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -993,7 +994,68 @@ class SettingsDialog(QDialog):
 
         self._dev_recording.setChecked(takes.dev_recording_enabled())
         layout.addWidget(self._dev_recording)
+
+        layout.addWidget(_section("Diagnostic de la dictée"))
+        layout.addWidget(
+            _hint(
+                "Teste ce que cette machine autorise réellement (presse-papiers, "
+                "envoi du collage, autorisations macOS, outils système) et nomme "
+                "chaque blocage avec son correctif. Relance-le après avoir changé "
+                "une autorisation."
+            )
+        )
+        self._diag_label = _hint("…")
+        layout.addWidget(self._diag_label)
+        diag_row = QHBoxLayout()
+        self._diag_recheck = QPushButton("Revérifier")
+        self._diag_recheck.clicked.connect(self._refresh_diagnostics)
+        diag_row.addWidget(self._diag_recheck)
+        if IS_MACOS:
+            self._diag_ask = QPushButton("Demander les autorisations…")
+            self._diag_ask.clicked.connect(self._request_permissions)
+            diag_row.addWidget(self._diag_ask)
+        self._diag_copy = QPushButton("Copier le rapport")
+        self._diag_copy.clicked.connect(self._copy_diagnostics)
+        diag_row.addWidget(self._diag_copy)
+        diag_row.addStretch(1)
+        layout.addLayout(diag_row)
+        self._last_diag = ""
+        self._refresh_diagnostics()
         layout.addStretch(1)
+
+    # ---- live diagnostics (Dev page) --------------------------------------
+
+    def _refresh_diagnostics(self) -> None:
+        from tuparles import capability, readiness
+
+        caps = capability.probe()
+        issues = readiness.check(caps=caps)
+        if issues:
+            body = "<br>".join(
+                f"✗ <b>{issue.summary}</b><br>{issue.fix}" for issue in issues
+            )
+        else:
+            paste = caps.chain("paste")
+            resolved = paste.resolved if paste is not None else "?"
+            body = f"✓ Prêt — collage = {resolved}"
+        self._diag_label.setText(body)
+        self._last_diag = (
+            caps.report(verbose=True) + "\nreadiness: " + readiness.describe(issues)
+        )
+
+    def _request_permissions(self) -> None:
+        from tuparles import permissions
+
+        missing = permissions.request_macos_permissions()
+        for label in missing:
+            pane = permissions.GRANT_PANES.get(label)
+            if pane is not None:
+                QDesktopServices.openUrl(QUrl(pane))
+                break
+        self._refresh_diagnostics()
+
+    def _copy_diagnostics(self) -> None:
+        QApplication.clipboard().setText(self._last_diag)
 
     # ---- behaviour --------------------------------------------------------
 

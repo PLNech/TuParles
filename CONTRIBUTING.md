@@ -36,6 +36,39 @@ Two tiers, on purpose:
 - **Hardware layers** (`engine`, `audio`, `ui`, `tray`, `hotkey`,
   `delivery`): exercised by humans dictating. CI can't hear you scream.
 
+### Test in the launch context
+
+A terminal smoke test inherits the terminal's environment *and* its TCC
+identity. That is how the 2026-12-07 Mac Roman paste bug shipped, and how the
+2026-12-21 Accessibility bug survived a green suite:
+
+- **TCC keys grants to the requesting process and its code signature.**
+  `poetry run tuparles doctor` from a terminal probes Terminal/Python's
+  permissions, not TuParles.app's. The app's Réglages › Dev diagnostic (and
+  the daemon's boot log) are the truth for the bundle.
+- **Ad-hoc signatures get a cdhash designated requirement by default.**
+  Rebuilding changes the cdhash, and macOS then keeps the old grant while
+  System Settings still shows the switch ON (`tccd`: `Failed to match
+  existing code requirement … cdhash H"…"`). `scripts/install_macos_app.sh`
+  therefore signs *last* (after `Info.plist` and `Resources/` exist — signing
+  earlier leaves `codesign --verify` failing "sealed resource is missing or
+  invalid") and pins `designated => identifier "pl.nech.tuparles"`.
+  `tuparles doctor` checks both the seal and the requirement.
+- **A Deny is sticky.** macOS will not re-show a denied Input Monitoring or
+  Accessibility prompt. `permissions.request_macos_permissions()` must be
+  paired with opening the exact Settings pane (`permissions.GRANT_PANES`),
+  which is what the tray and Dev-page « Demander les autorisations… » do.
+- **Never depend on the tray being visible.** A menu-bar manager (Ice) can
+  hide the status item in its hidden section. Readiness gaps therefore fire
+  a native notification and a bubble notice, not just a tray tooltip.
+- **Probe capabilities, not assumptions.** `capability.probe()` reports the
+  fallback chains; `readiness.check()` turns dead chains and missing grants
+  into actionable sentences. Add a unit test for the pure gap-to-message
+  mapping (inject caps/grants) rather than mocking the desktop.
+- Forensics live in `~/Library/Logs/TuParles/daemon.log`: `readiness:`,
+  `capabilities:`, `deliver:` and `paste macOS échoué (…)` lines name the
+  failing layer and the child's stderr.
+
 ## Doctrine (the opinions)
 
 - **A wrong autocorrect is worse than a visible mishear.** Post-processing

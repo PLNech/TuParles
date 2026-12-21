@@ -221,7 +221,11 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   writes to NSPasteboard and sends Cmd+V through Quartz when permitted.
   The fallbacks are UTF-8 `pbcopy` and System Events. If TuParles cannot confirm the destination or send
   the keystroke, the transcript stays on the clipboard. Accessibility
-  permission is required for the chord and automatic paste.
+  permission is required for the chord and automatic paste. Missing grants or
+  tools are probed at boot and called out with a native notification, the
+  bubble and the log (`readiness:`); *Réglages › Dev › Diagnostic de la
+  dictée* re-tests access live and offers **Demander les autorisations…**
+  (which opens the exact System Settings pane even after a Deny).
   Spotlight finds it after `bash scripts/install_macos_app.sh`
   (writes `/Applications/TuParles.app`). See
   `docs/research/2026-10-28-mlx-apple-silicon.md`.

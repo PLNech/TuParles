@@ -14,6 +14,7 @@ safe to run repeatedly.
 
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -142,11 +143,64 @@ def _check_bundle(rows: list[tuple[str, str, str]]) -> None:
             )
     except OSError as exc:
         rows.append((_WARN, "version", f"Info.plist unreadable: {exc}"))
+    _check_bundle_signature(rows, bundle)
+
+
+def _check_bundle_signature(rows: list[tuple[str, str, str]], bundle: Path) -> None:
+    """A bundle signed before its Resources/Info.plist exist fails
+    `codesign --verify`; TCC then cannot match grants against it. Also check
+    the designated requirement names the bundle id rather than a cdhash,
+    which changes on every rebuild and silently orphans grants."""
+    if shutil.which("codesign") is None:
+        rows.append((_WARN, "signature", "codesign absent — cannot verify bundle"))
+        return
+    verify = subprocess.run(
+        ["codesign", "--verify", "--deep", "--strict", str(bundle)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if verify.returncode == 0:
+        rows.append((_OK, "signature", "valid on disk"))
+    else:
+        detail = " ".join((verify.stderr or verify.stdout).split())[:160]
+        rows.append((_BAD, "signature", f"invalid — reinstall the bundle ({detail})"))
+    req = subprocess.run(
+        ["codesign", "-d", "-r", "-", str(bundle)],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    text = (req.stdout or "") + (req.stderr or "")
+    if 'identifier "pl.nech.tuparles"' in text:
+        rows.append((_OK, "TCC identity", "designated => identifier pl.nech.tuparles"))
+    elif "cdhash" in text:
+        rows.append(
+            (
+                _WARN,
+                "TCC identity",
+                "cdhash-only requirement — grants break on every rebuild; "
+                "reinstall with scripts/install_macos_app.sh",
+            )
+        )
 
 
 def _check_grants(rows: list[tuple[str, str, str]]) -> None:
     from tuparles import permissions
 
+    if not permissions.running_in_app_bundle():
+        rows.append(
+            (
+                _WARN,
+                "grants",
+                "probed for this CLI process, not TuParles.app (TCC keys grants "
+                "to the requesting process) — use the app's Réglages › Dev "
+                "diagnostic or Système › Confidentialité",
+            )
+        )
+        return
     status = permissions.macos_grant_status()
     if not status:
         rows.append(

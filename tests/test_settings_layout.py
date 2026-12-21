@@ -243,3 +243,60 @@ def test_non_finite_carnet_opacity_falls_back_to_default(tmp_path, monkeypatch):
         dlg = SettingsDialog()
         assert dlg._carnet_opacity.value() == 93
         assert dlg._carnet_opacity_label.text() == "93 %"
+
+
+class TestDevDiagnostics:
+    """The Dev page probes what this machine actually allows and names gaps."""
+
+    def test_names_an_actionable_gap_and_lets_user_request_permissions(
+        self, tmp_path, monkeypatch
+    ):
+        _qt(tmp_path, monkeypatch)
+        from tuparles import capability, permissions, settings_ui
+
+        caps = capability.Capabilities(
+            "macos",
+            {
+                "Quartz": capability.Tool(
+                    "Quartz", True, note="event posting not authorized"
+                )
+            },
+            (
+                capability.Chain(
+                    "paste",
+                    (capability.Layer("NSPasteboard+osascript", True),),
+                    fallback="clipboard, manual paste",
+                ),
+            ),
+        )
+        monkeypatch.setattr(capability, "probe", lambda: caps)
+        monkeypatch.setattr(settings_ui, "IS_MACOS", True)
+        monkeypatch.setattr(
+            permissions,
+            "macos_grant_status",
+            lambda: {
+                permissions.ACCESSIBILITY_LABEL: False,
+                permissions.LISTEN_LABEL: True,
+                permissions.MIC_LABEL: True,
+            },
+        )
+        dlg = settings_ui.SettingsDialog()
+        text = dlg._diag_label.text()
+        assert "Collage automatique indisponible" in text
+        assert "Accessibilité" in text  # the fix names the pane
+
+        requested: list[bool] = []
+        opened: list[str] = []
+        monkeypatch.setattr(
+            permissions,
+            "request_macos_permissions",
+            lambda: requested.append(True) or [permissions.ACCESSIBILITY_LABEL],
+        )
+        monkeypatch.setattr(
+            settings_ui.QDesktopServices,
+            "openUrl",
+            lambda url: opened.append(url.toString()) or True,
+        )
+        dlg._diag_ask.click()
+        assert requested == [True]
+        assert opened == [permissions.GRANT_PANES[permissions.ACCESSIBILITY_LABEL]]
