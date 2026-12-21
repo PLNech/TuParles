@@ -9,6 +9,7 @@ A single engine lock serializes GPU calls so an in-flight partial can
 never race the final beam decode.
 """
 
+import os
 import queue
 import signal
 import subprocess
@@ -1046,9 +1047,75 @@ def _macos_notify(title: str, body: str) -> None:
         )
 
 
+def _macos_executable_path() -> str:
+    """The real Mach-O executable path of this process (macOS
+    `_NSGetExecutablePath`), or '' when unavailable.
+
+    The .app bundle's embedded-Python stub (scripts/macos_app_main.m) runs the
+    boot script without populating sys.argv, but the kernel still knows which
+    bundle binary is running."""
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None)
+    except (OSError, ImportError):
+        return ""
+    get_path = getattr(libc, "_NSGetExecutablePath", None)
+    if get_path is None:
+        return ""
+    size = 1024
+    for _ in range(4):
+        buffer = ctypes.create_string_buffer(size)
+        needed = ctypes.c_uint32(size)
+        try:
+            result = get_path(buffer, ctypes.byref(needed))
+        except (OSError, ValueError):
+            return ""
+        if result == 0:
+            return os.fsdecode(buffer.value)
+        if needed.value <= size or needed.value > 1_048_576:
+            return ""
+        size = int(needed.value)
+    return ""
+
+
+def _restart_command(argv: list[str] | None = None) -> tuple[str, list[str]] | None:
+    """Resolve `(executable, argv)` for an in-place restart, or None if no
+    executable path can be found.
+
+    A normal CLI launch carries a real argv[0] and is exec'd unchanged. The
+    macOS .app bundle stub leaves sys.argv[0] empty; resolve the bundle
+    executable (falling back to sys.executable) and give execv a non-empty
+    argv[0] — the stub ignores argv and boots its script anew."""
+    args = list(sys.argv if argv is None else argv)
+    if args and args[0]:
+        return args[0], args
+    executable = _macos_executable_path() or (sys.executable or "")
+    if not executable:
+        return None
+    return executable, [executable, *args[1:]]
+
+
+def _restart_daemon(recorder) -> None:
+    """Become a fresh daemon in place. execv swaps the process image, so the
+    instance flock (CLOEXEC) releases exactly when the new self takes over —
+    no window for a double daemon or an orphaned one."""
+    if recorder.recording:
+        return  # never drop an in-flight take; stop dictating first
+    command = _restart_command()
+    if command is None:
+        print(
+            "Redémarrage impossible : chemin de l'exécutable introuvable — "
+            "relance TuParles à la main."
+        )
+        return
+    executable, argv = command
+    print("Redémarrage…")
+    os.execv(executable, argv)
+
+
 def run() -> None:
     import fcntl
-    import os
     from pathlib import Path
 
     # First breath, twice over. The locale first: a GUI/launchd launch has no
@@ -1189,13 +1256,7 @@ def run() -> None:
         carnet.show_restored()
 
     def _restart() -> None:
-        """Become a fresh daemon in place. execv swaps the process image,
-        so the instance flock (CLOEXEC) releases exactly when the new self
-        takes over — no window for a double daemon or an orphaned one."""
-        if recorder.recording:
-            return  # never drop an in-flight take; stop dictating first
-        print("Redémarrage…")
-        os.execv(sys.argv[0], sys.argv)
+        _restart_daemon(recorder)
 
     tray.restart_requested.connect(_restart)
     if perm_missing:
