@@ -56,6 +56,7 @@ from tuparles.delivery import (
     to_clipboard,
 )
 from tuparles.engine import carryover_context, load_engine, locked_language
+from tuparles.gpuwatch import GpuWatch
 from tuparles.incremental import IncrementalTake
 from tuparles.pipeline import postprocess, preview
 from tuparles.preprocess import compress_speech, trim_silence
@@ -182,6 +183,7 @@ class Controller(QObject):
         # (push-to-talk), not a second press (toggle) — recorded per take so the
         # journal tells the two apart when a delivery goes wrong
         self._backend_announced = False  # the one-time GPU→CPU toast has fired (#27)
+        self._gpu_watch = GpuWatch()  # desktop notification: GPU wanted, unused
         # Read-only keymap-churn gauge (#10): counts MappingNotify on the X
         # display so each take's delivery can report whether its pastes churned
         # the keymap (the gnome-shell rebind storm that froze the desktop).
@@ -907,6 +909,8 @@ class Controller(QObject):
                     # the anatomy of "GPU→CPU went unnoticed for two days".
                     self._backend_announced = True
                     self._bridge.status.emit(msg)
+                if settings.get("backend_toast"):
+                    self._gpu_watch.check(self._engine)
             else:
                 # Empty final decode — the "Rien entendu" black hole. It records
                 # no history row (and so no id-keyed WAV), so without this the
@@ -1229,6 +1233,8 @@ def run() -> None:
     carnet = Carnet()  # Le Carnet: hidden until the tray opens it (or restored)
     controller = Controller(engine, recorder, bubble, bridge, carnet=carnet)
     controller.start()  # spin up the decode-queue worker (#14)
+    if settings.get("backend_toast"):
+        controller._gpu_watch.check(engine)  # started without the card? say so now
 
     bridge.toggled.connect(controller.toggle_from_hotkey)
     bridge.combo_released.connect(controller.on_combo_release)
