@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.8.1 — 2026-12-21 · the GPU comes back
+
+### Added
+- **A desktop notification when the GPU is wanted but not used.** If the CUDA
+  card is absent or dead while you have not chosen CPU (no « Préférer le CPU »,
+  no battery saving), TuParles now says so with a system notification
+  (`notify-send` on Linux, a native notification on macOS) at startup or on the
+  first CPU take, repeats at most once an hour while it lasts, and sends a
+  « GPU de retour » note when the card is back. A deliberate CPU session never
+  warns. It follows the `backend_toast` setting.
+
+### Fixed
+- **A GPU that was absent at launch no longer pins the daemon to CPU until a
+  restart.** When the CUDA engine could not be built at startup (hybrid laptop
+  in `prime-select intel`, nvidia driver not loaded yet), `load_engine` handed
+  back a bare CPU engine with no way back: one daemon sat on CPU for 2.9 days
+  after the card became available. `ResilientEngine` now survives the failed
+  start on CPU and, on later takes, retries the GPU once the kernel driver is
+  loaded (a `/proc` read, no CUDA touched), at most once a minute. A box with
+  no GPU pays nothing.
+- **Every GPU failure is retried, not just the one at startup.** A context
+  that died after a suspend and could not be rebuilt used to pin the session to
+  CPU for good. The engine now looks again on later takes (driver loaded, at
+  most once a minute) and returns to the GPU on its own.
+
 ## 0.8.0 — 2026-12-21 · le Carnet
 
 ### Added
@@ -83,15 +108,6 @@
   kept running the old code. When `argv[0]` is missing, restart now resolves
   the real bundle executable (`_NSGetExecutablePath`, falling back to
   `sys.executable`); CLI launches are unchanged.
-
-- **A GPU that was absent at launch no longer pins the daemon to CPU until a
-  restart.** When the CUDA engine could not be built at startup (hybrid laptop
-  in `prime-select intel`, nvidia driver not loaded yet), `load_engine` handed
-  back a bare CPU engine with no way back: one daemon sat on CPU for 2.9 days
-  after the card became available. `ResilientEngine` now survives the failed
-  start on CPU and, on later takes, retries the GPU once the kernel driver is
-  loaded (a `/proc` read, no CUDA touched), at most once a minute. A box with
-  no GPU pays nothing.
 
 ## 0.7.1 — 2026-12-18 · the GPU really lets go
 
