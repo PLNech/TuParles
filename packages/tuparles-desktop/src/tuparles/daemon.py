@@ -1271,8 +1271,8 @@ def run() -> None:
     caps = capability.probe()
     print(caps.report(verbose=takes.dev_recording_enabled()))
     issues = readiness.check(caps=caps)
+    print(f"readiness: {readiness.describe(issues)}")
     if issues:
-        print(f"readiness: {readiness.describe(issues)}")
         # The tray can be hidden by a menu-bar manager (Ice) — never make it
         # the only voice. A native notification + bubble survive that.
         if IS_MACOS:
