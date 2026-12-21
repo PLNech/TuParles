@@ -1260,19 +1260,18 @@ class ResilientEngine:
         # memory the user is trying to leave free. Lazy is the whole feature.
         # A card that is absent at startup (hybrid laptop in `prime-select intel`,
         # driver not loaded yet) is not a dead card: stay a ResilientEngine on
-        # CPU and retry on later takes (`_retry_absent_gpu`). Returning a bare CPU
+        # CPU and retry on later takes (`_retry_gpu`). Returning a bare CPU
         # engine from `load_engine` instead pinned the daemon to CPU for days
         # after the driver came back.
-        self._gpu_absent = False
+        self._gpu_retry = False
+        self._gpu_error: str | None = None
         self._last_gpu_try = time.monotonic()
         self._gpu = None
         if not self._on_cpu:
             try:
                 self._gpu = gpu_factory()
             except Exception as exc:
-                self._on_cpu = True
-                self._on_cpu_reason = "failure"
-                self._gpu_absent = True
+                self._mark_gpu_failed(exc)
                 print(
                     f"GPU engine unavailable ({str(exc)[:120]}); CPU for now, "
                     f"the GPU is retried on a later take"
@@ -1317,6 +1316,19 @@ class ResilientEngine:
         if self._on_cpu_reason == "preference":
             return "battery" if self._preference_source == "battery" else "preference"
         return self._on_cpu_reason
+
+    @property
+    def gpu_wanted_unused(self) -> bool:
+        """True when the GPU is wanted (no CPU preference, not on battery
+        saving) yet is not serving takes: the card is absent or died. The
+        daemon turns this into a desktop notification; a deliberate CPU choice
+        (`cpu_reason` "preference"/"battery") is never a warning."""
+        return self._on_cpu and self._on_cpu_reason == "failure"
+
+    @property
+    def gpu_error(self) -> str | None:
+        """Short reason the GPU could not be used, for the notification."""
+        return self._gpu_error if self.gpu_wanted_unused else None
 
     @property
     def supports_partials(self) -> bool:
@@ -1372,8 +1384,8 @@ class ResilientEngine:
                     return self._gpu.transcribe(audio, context)
                 except Exception as exc2:
                     print(f"GPU still failing ({str(exc2)[:120]}); CPU fallback")
-            self._on_cpu = True
-            self._on_cpu_reason = "failure"
+                    self._gpu_error = str(exc2)
+            self._mark_gpu_failed()
             return self._cpu_engine().transcribe(audio, context)
         finally:
             self._exit_gpu()
@@ -1447,8 +1459,8 @@ class ResilientEngine:
                 print("CPU préféré (Réglages) : le GPU est libéré")
         elif source and self._on_cpu_reason == "preference":
             self._preference_source = source  # e.g. unplugged with the box ticked
-        elif not source and self._gpu_absent:
-            self._retry_absent_gpu()
+        elif not source and self._gpu_retry:
+            self._retry_gpu()
         elif not source and self._on_cpu_reason == "preference":
             self._preference_source = None
             if self._rebuild_gpu():
@@ -1456,11 +1468,25 @@ class ResilientEngine:
                 self._on_cpu_reason = None
                 print("Préférence CPU levée (Réglages ou secteur) : retour au GPU")
             else:
-                self._on_cpu_reason = "failure"
+                self._mark_gpu_failed()
                 print("Préférence CPU levée mais le GPU ne répond pas, on reste CPU")
 
-    def _retry_absent_gpu(self) -> None:
-        """The card was missing at startup: look again, cheaply, at take time.
+    def _mark_gpu_failed(self, exc: Exception | None = None) -> None:
+        """The one place a session drops to CPU *because the GPU failed*.
+
+        Always retryable: a card that was absent at launch, or whose context
+        died after a suspend, can come back (driver loaded, `prime-select`
+        switched), and a session stuck on CPU for days is the failure this
+        exists to prevent. The retry is gated and throttled (`_retry_gpu`)."""
+        self._on_cpu = True
+        self._on_cpu_reason = "failure"
+        self._gpu_retry = True
+        self._last_gpu_try = time.monotonic()
+        if exc is not None:
+            self._gpu_error = str(exc)
+
+    def _retry_gpu(self) -> None:
+        """The GPU failed earlier: look again, cheaply, at take time.
 
         Gated twice so a box that really has no GPU never pays for it: the
         driver must be loaded (a /proc read, no CUDA touched), and a failed
@@ -1474,7 +1500,8 @@ class ResilientEngine:
         if self._rebuild_gpu():
             self._on_cpu = False
             self._on_cpu_reason = None
-            self._gpu_absent = False
+            self._gpu_retry = False
+            self._gpu_error = None
             self._last_gpu_use = now
             print("GPU apparu : retour au GPU")
 
@@ -1543,9 +1570,8 @@ class ResilientEngine:
                 print(f"GPU rechargé en {time.monotonic() - t0:.1f} s")
             else:
                 self._idle_released = False
-                self._on_cpu = True
-                self._on_cpu_reason = "failure"
-                print("GPU indisponible au rechargement : CPU pour la session")
+                self._mark_gpu_failed()
+                print("GPU indisponible au rechargement : CPU, nouvel essai plus tard")
         self._arm_idle()
 
     def warm(self) -> None:
@@ -1575,8 +1601,9 @@ class ResilientEngine:
         try:
             self._gpu = self._gpu_factory()
             return True
-        except Exception:
+        except Exception as exc:
             self._gpu = None
+            self._gpu_error = str(exc)
             return False
 
     def _cpu_engine(self):

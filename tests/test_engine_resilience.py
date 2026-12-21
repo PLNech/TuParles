@@ -495,3 +495,51 @@ class TestAbsentGpuAtStartup:
             assert calls["n"] == 1
         finally:
             settings.put("prefer_cpu", False)
+
+
+class TestGpuWantedUnused:
+    def test_a_dead_gpu_is_flagged_with_its_reason(self):
+        eng = ResilientEngine(gpu_factory=lambda: FakeGpu(), cpu_factory=FakeCpu)
+        assert eng.gpu_wanted_unused is False
+
+        def boom(*a, **k):
+            raise RuntimeError("CUDA error: context destroyed")
+
+        eng._gpu.transcribe = boom
+        eng._gpu_factory = lambda: (_ for _ in ()).throw(RuntimeError("still dead"))
+        eng.transcribe(AUDIO)
+        assert eng.gpu_wanted_unused is True
+        assert "dead" in (eng.gpu_error or "")
+
+    def test_a_chosen_cpu_session_is_not_a_warning(self, monkeypatch):
+        from tuparles import engine as eng_mod
+
+        monkeypatch.setattr(eng_mod, "cpu_preference", lambda: "preference")
+        eng = ResilientEngine(gpu_factory=FakeGpu, cpu_factory=FakeCpu)
+        assert eng.active_backend == "cpu"
+        assert eng.gpu_wanted_unused is False
+
+    def test_a_mid_session_death_comes_back_when_the_driver_does(self, monkeypatch):
+        from tuparles import engine as eng_mod
+
+        monkeypatch.setattr(eng_mod, "nvidia_driver_loaded", lambda: True)
+        state = {"ok": True}
+
+        def factory():
+            if not state["ok"]:
+                raise RuntimeError("gone")
+            return FakeGpu()
+
+        eng = ResilientEngine(gpu_factory=factory, cpu_factory=FakeCpu)
+
+        def boom(*a, **k):
+            raise RuntimeError("ctx dead")
+
+        eng._gpu.transcribe = boom
+        state["ok"] = False
+        eng.transcribe(AUDIO)
+        assert eng.active_backend == "cpu"
+        state["ok"] = True
+        eng._last_gpu_try -= 61
+        assert eng.transcribe(AUDIO).text == "gpu"
+        assert eng.gpu_wanted_unused is False
