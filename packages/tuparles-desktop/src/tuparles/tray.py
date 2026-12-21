@@ -396,6 +396,10 @@ class Tray(QObject):
             self._perm_menu.setTitle("Autorisations (macOS)")
             return
         self._perm_menu.setEnabled(True)
+        request_act = self._perm_menu.addAction("Demander les autorisations…")
+        request_act.setEnabled(any(not granted for granted in status.values()))
+        request_act.triggered.connect(self._request_permissions)
+        self._perm_menu.addSeparator()
         for label, granted in status.items():
             if granted:
                 act = self._perm_menu.addAction(f"✓  {label}")
@@ -413,6 +417,20 @@ class Tray(QObject):
         self._perm_menu.addAction("Revérifier").triggered.connect(
             self._recheck_permissions
         )
+
+    def _request_permissions(self) -> None:
+        """« Demander les autorisations… »: re-run the macOS prompts, then
+        open the exact Settings pane for the first grant that is still
+        missing (a previously denied grant will not prompt again)."""
+        from tuparles import permissions
+
+        missing = permissions.request_macos_permissions()
+        for label in missing:
+            pane = self._PANES.get(label)
+            if pane is not None:
+                QDesktopServices.openUrl(QUrl(pane))
+                break
+        self._recheck_permissions()
 
     def _recheck_permissions(self) -> None:
         """Re-probe the grants and rebuild the menu. The user just clicked a

@@ -63,11 +63,30 @@ def macos_grant_status() -> dict[str, bool]:
     }
 
 
-def _accessibility_granted() -> bool:
-    """Silent preflight only: AX has no not-determined state, so a prompt
-    here would nag every boot. A missing grant still degrades gracefully —
-    the paste falls back to the clipboard + manual Cmd+V — and the tray
-    note names it."""
+def request_macos_permissions() -> list[str]:
+    """User-triggered re-request: show every macOS prompt that can still
+    appear, then report what remains missing.
+
+    A grant the user previously denied does not re-prompt (macOS records the
+    Deny). The caller lands them on the matching System Settings pane when
+    something stays missing, so a reflex Deny stays recoverable from the tray.
+    """
+    if sys.platform != "darwin":
+        return []
+    missing: list[str] = []
+    if not _listen_granted(prompt=True):
+        missing.append(_LISTEN)
+    if not _mic_granted(prompt=True):
+        missing.append(_MIC)
+    if not _accessibility_granted(prompt=True):
+        missing.append(_AX)
+    return missing
+
+
+def _accessibility_granted(prompt: bool = False) -> bool:
+    """AX preflight. Silent by default (a boot prompt would nag every launch);
+    `prompt=True` is the explicit tray action: show the system dialog and
+    return the live state."""
     try:
         from ApplicationServices import (
             AXIsProcessTrustedWithOptions,
@@ -80,9 +99,8 @@ def _accessibility_granted() -> bool:
     # terminal the trusted short-circuit never reads the options, but
     # launched by launchd the call dereferences the raw PyObject and
     # segfaults. A toll-free-bridged NSDictionary is a real CFDictionary.
-    # prompt=False keeps this a silent preflight.
     options = NSDictionary.dictionaryWithObject_forKey_(
-        False, kAXTrustedCheckOptionPrompt
+        bool(prompt), kAXTrustedCheckOptionPrompt
     )
     return bool(AXIsProcessTrustedWithOptions(options))
 

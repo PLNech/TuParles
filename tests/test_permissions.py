@@ -140,6 +140,30 @@ def test_silent_probe_prompts_nothing(monkeypatch):
     ]
 
 
+def test_explicit_request_prompts_accessibility_and_reports_remaining(monkeypatch):
+    # The tray action: explicit prompt=True reaches AX too, and a grant macOS
+    # refuses to re-prompt (a reflex Deny) still comes back as missing.
+    _force_darwin(monkeypatch)
+    _fake_quartz(monkeypatch, listen=False)
+    # Previously denied: requesting again does NOT re-prompt or grant.
+    sys.modules["Quartz"].CGRequestListenEventAccess = lambda: None
+    _fake_avfoundation(monkeypatch, mic=_AUTHORIZED, grant_on_request=False)
+    seen = _fake_appservices(monkeypatch, trusted=False)
+    assert permissions.request_macos_permissions() == [
+        "Moniteur d'entrée (le raccourci)",
+        "Accessibilité (le collage auto)",
+    ]
+    assert seen == [{"AXTrustedCheckOptionPrompt": True}]
+
+
+def test_explicit_request_returns_empty_when_all_granted(monkeypatch):
+    _force_darwin(monkeypatch)
+    _fake_quartz(monkeypatch, listen=True)
+    _fake_avfoundation(monkeypatch, mic=_AUTHORIZED, grant_on_request=False)
+    _fake_appservices(monkeypatch, trusted=True)
+    assert permissions.request_macos_permissions() == []
+
+
 def test_missing_bindings_degrade_to_noop(monkeypatch):
     _force_darwin(monkeypatch)
     monkeypatch.setitem(sys.modules, "Quartz", None)  # ImportError path

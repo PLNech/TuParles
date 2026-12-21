@@ -27,6 +27,11 @@
   `settings.json`. Off copies the transcript to the clipboard and sends no
   paste keystroke — no clipboard snapshot/restore either, since the clipboard
   is then the delivery.
+- **« Demander les autorisations… » in the tray's Autorisations menu.** It
+  re-runs the macOS prompts (Input Monitoring, microphone, Accessibility) and,
+  for a grant already denied — which macOS will not prompt for again — opens
+  the exact System Settings pane instead, so a reflex Deny stays recoverable
+  without editing settings by hand.
 
 ### Fixed
 - **A failed macOS paste logs the real reason.** The System Events fallback

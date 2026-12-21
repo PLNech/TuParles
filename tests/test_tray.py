@@ -530,6 +530,43 @@ def test_clicking_missing_grant_opens_its_pane(make_tray, monkeypatch):
     ]
 
 
+def test_request_permissions_action_prompts_and_opens_missing_pane(
+    make_tray, monkeypatch
+):
+    """« Demander les autorisations… » re-runs the prompts and, when macOS
+    will not prompt again (a previous Deny), opens the exact Settings pane."""
+    tray, _ = make_tray()
+    missing = "Moniteur d'entrée (le raccourci)"
+    monkeypatch.setattr(
+        "tuparles.permissions.macos_grant_status",
+        lambda: {
+            missing: False,
+            "Micro": True,
+            "Accessibilité (le collage auto)": True,
+        },
+    )
+    tray._rebuild_permissions()
+    requested: list[bool] = []
+    monkeypatch.setattr(
+        "tuparles.permissions.request_macos_permissions",
+        lambda: requested.append(True) or [missing],
+    )
+    opened: list[str] = []
+    monkeypatch.setattr(
+        "tuparles.tray.QDesktopServices.openUrl",
+        lambda url: opened.append(url.toString()),
+    )
+    act = next(
+        a for a in tray._perm_menu.actions() if "Demander les autorisations" in a.text()
+    )
+    assert act.isEnabled()
+    act.trigger()
+    assert requested == [True]
+    assert opened == [
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+    ]
+
+
 def test_recheck_clears_the_standing_note(make_tray, monkeypatch):
     """After the user grants and clicks Revérifier, the tooltip note goes."""
     tray, _ = make_tray()
