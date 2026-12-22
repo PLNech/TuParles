@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — the slash keeps its space
+
+### Fixed
+- **Spoken slash commands keep the space before them.** A prefix mention
+  ("let's use slash impeccable", "la slash memory") now lands with its space
+  intact (`let's use /impeccable`, `la /memory`) when the token on the right is
+  a known command or skill; prose separators still glue ("day slash night" →
+  `day/night`, "qualité slash prix" → `qualité/prix`). The decision is a token
+  lookup on the right-hand side, never a language or verb rule, so it behaves
+  the same across languages. Installed Claude Code commands and skills under
+  `~/.claude` (or `$CLAUDE_CONFIG_DIR`) join the command ontology automatically
+  (`slash_discover_commands: false` pauses discovery; `slash_commands` extends
+  it by hand). Design note:
+  [docs/research/2026-06-28-spoken-slash-commands.md](docs/research/2026-06-28-spoken-slash-commands.md).
+
 ## 0.8.1 — 2026-12-21 · the GPU comes back
 
 ### Added
@@ -24,7 +39,6 @@
   that died after a suspend and could not be rebuilt used to pin the session to
   CPU for good. The engine now looks again on later takes (driver loaded, at
   most once a minute) and returns to the GPU on its own.
-
 ## 0.8.0 — 2026-12-21 · le Carnet
 
 ### Added

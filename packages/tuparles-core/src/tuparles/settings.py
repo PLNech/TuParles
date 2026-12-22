@@ -48,9 +48,14 @@ _DEFAULTS: dict[str, object] = {
     "tech_lexicon": True,
     # Spoken slashes (#53): every spoken "slash" → "/" (a path separator), with a
     # command ontology that canonicalises known names ("slash pré compact" →
-    # "/pre-compact"). `slash_commands` extends that ontology with your own (a
-    # flat list of names). The family as a whole toggles via settings["syntax"].
+    # "/pre-compact") and keeps the space before a prefix command mention
+    # ("use slash impeccable" → "use /impeccable") instead of gluing it.
+    # `slash_commands` extends that ontology with your own (a flat list of names);
+    # `slash_discover_commands` (default on) also reads installed Claude Code
+    # commands/skills under $CLAUDE_CONFIG_DIR (or ~/.claude) so new skills work
+    # without listing them. The family toggles via settings["syntax"].
     "slash_commands": [],
+    "slash_discover_commands": True,
     # Quick-chat / voice macros (#89): expand an anchored spoken trigger into a
     # canned text. Safe-on — an empty/absent phrasepack.json is a no-op, so it
     # can't fire until you write a macro. Structural match only (never fuzzy).

@@ -2,10 +2,20 @@
 gluing to its neighbours. The command ontology canonicalises known names; a "/"
 after sentence punctuation keeps its space so breaks survive."""
 
+import pytest
+
 from tuparles import settings, syntax
 from tuparles.syntax_features import slashes
 
 _CTX = syntax.SyntaxContext()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_discovery(tmp_path, monkeypatch):
+    """Keep every test hermetic: point discovery at an empty config dir, so a
+    skill installed on the developer's machine can't change an expected output.
+    The discovery test overrides CLAUDE_CONFIG_DIR with its own fixture."""
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "no-claude"))
 
 
 class TestCommands:
@@ -56,8 +66,9 @@ class TestSeparatorEverywhere:
         # The directive: fire anywhere, not just at a line head.
         assert slashes.apply("endpoint slash habits", _CTX) == "endpoint/habits"
 
-    def test_inline_command_mention_glues(self):
-        assert slashes.apply("la slash memory", _CTX) == "la/memory"
+    def test_inline_command_mention_keeps_space(self):
+        # Right token is a registered command → prefix, not separator.
+        assert slashes.apply("la slash memory", _CTX) == "la /memory"
 
     def test_double_slash_is_comment_or_scheme(self):
         assert slashes.apply("code slash slash comment", _CTX) == "code//comment"
@@ -96,3 +107,82 @@ class TestSettingsOntologyExtension:
             lambda k: ["deploy-prod"] if k == "slash_commands" else None,
         )
         assert slashes.apply("slash deploy prod", _CTX) == "/deploy-prod"
+
+
+class TestPrefixSpace:
+    """`/` is always right-attached; left-attachment is the role decision.
+
+    Infix separator (`day/night`, `et/ou`) glues left. Prefix command mention
+    (`let's use /impeccable`) keeps the space before it — decided from the
+    right-hand token being a registered command, never from the left word.
+    """
+
+    def test_command_after_word_keeps_space(self, monkeypatch):
+        monkeypatch.setattr(
+            settings,
+            "get",
+            lambda k: ["impeccable"] if k == "slash_commands" else False,
+        )
+        assert (
+            slashes.apply("let's use slash impeccable", _CTX) == "let's use /impeccable"
+        )
+
+    def test_multilingual_prefix_keeps_space(self, monkeypatch):
+        monkeypatch.setattr(
+            settings,
+            "get",
+            lambda k: ["impeccable"] if k == "slash_commands" else False,
+        )
+        assert slashes.apply("utilise slash impeccable", _CTX) == "utilise /impeccable"
+        assert slashes.apply("lance slash impeccable", _CTX) == "lance /impeccable"
+
+    def test_builtin_command_after_word_keeps_space(self):
+        assert slashes.apply("use slash review", _CTX) == "use /review"
+        assert (
+            slashes.apply("let's use slash model opus", _CTX) == "let's use /model opus"
+        )
+
+    def test_infix_prose_still_glues(self):
+        # The separator role is unchanged: right token not a command → glue.
+        assert slashes.apply("day slash night", _CTX) == "day/night"
+        assert slashes.apply("le rapport qualité slash prix", _CTX) == (
+            "le rapport qualité/prix"
+        )
+
+    def test_unknown_after_word_defaults_to_infix(self):
+        # Documented fallback: only a registered right token earns the space.
+        assert slashes.apply("day slash night", _CTX) == "day/night"
+
+    def test_space_kept_after_punctuation_too(self):
+        assert slashes.apply("use, slash review", _CTX) == "use, /review"
+
+    def test_line_head_command_unchanged(self):
+        assert slashes.apply("slash help", _CTX) == "/help"
+
+
+class TestDiscovery:
+    def test_discovers_commands_and_skills(self, tmp_path):
+        commands = tmp_path / "commands"
+        commands.mkdir()
+        (commands / "deploy.md").write_text("# deploy\n")
+        skill = tmp_path / "skills" / "impeccable"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("# impeccable\n")
+        assert slashes.discover_commands(tmp_path) == {"deploy", "impeccable"}
+
+    def test_missing_dirs_are_empty(self, tmp_path):
+        assert slashes.discover_commands(tmp_path) == set()
+
+    def test_discovered_skill_makes_prefix_aware(self, tmp_path, monkeypatch):
+        skill = tmp_path / "skills" / "impeccable"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("# impeccable\n")
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+        monkeypatch.setattr(
+            settings,
+            "get",
+            lambda k: {"slash_commands": [], "slash_discover_commands": True}.get(k),
+        )
+        assert (
+            slashes.apply("let's use slash impeccable", _CTX) == "let's use /impeccable"
+        )

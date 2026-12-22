@@ -142,10 +142,14 @@ regenerate with `QT_QPA_PLATFORM=offscreen poetry run python scripts/readme_scre
   rewriting: a visible mishear beats a confident wrong autocorrect.
 - **Drive a REPL by voice** — say "slash" and get `/`, a path separator that
   glues like one: "slash compact" → `/compact`, "endpoint slash habits" →
-  `endpoint/habits`, "code slash slash comment" → `code//comment`. A curated
-  ontology of Claude Code commands fixes the spelling even when the decoder
-  splits or accents the name ("slash pré tiret compact" → `/pre-compact`); extend
-  it with your own via `slash_commands` in settings.
+  `endpoint/habits`, "code slash slash comment" → `code//comment`. A prefix
+  mention keeps its space when the word after it is a known command or skill
+  ("let's use slash impeccable" → `let's use /impeccable`, "la slash memory" →
+  `la /memory`), while prose separators still glue ("day slash night" →
+  `day/night`). Installed Claude Code commands and skills are discovered
+  automatically; the ontology also fixes the spelling when the decoder splits or
+  accents a name ("slash pré tiret compact" → `/pre-compact`), and
+  `slash_commands` adds your own.
 - **Voice macros (quick-chat)** — a short spoken trigger expands to a canned
   text: say "lgtm" and get your full review sign-off, "standup billing" and get
   a filled template. Triggers fire only on an exact whole-take match (never

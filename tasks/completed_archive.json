@@ -1,5 +1,11 @@
 [
   {
+    "id": "slash-prefix-space",
+    "subject": "Spoken slash: keep the space before a prefix command mention (feat/carnet)",
+    "completedAt": "2026-12-22",
+    "learnings": "The ambiguity of `/` is only left-attachment: it is always right-attached, and a separator glues left while a prefix sigil keeps its space. Deciding from the token on the RIGHT (a registered command/skill) and position—never from the left word—keeps the rule language-neutral (no verb lists). Widened the registry with installed Claude Code commands/skills under $CLAUDE_CONFIG_DIR discovered lazily (60 s cache, slash_discover_commands toggle) so new skills like impeccable work with zero config; the transform stays pure, so learning from use stays a follow-up. Accepted cost: a path segment that is also a command name becomes /command."
+  },
+  {
     "id": "macos-restart-argv0",
     "subject": "Tray Redémarrer crashed on the macOS .app bundle: embedded Python never populates sys.argv (empty argv[0])",
     "completedAt": "2026-12-21",

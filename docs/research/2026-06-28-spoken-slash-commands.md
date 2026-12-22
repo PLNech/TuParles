@@ -192,3 +192,43 @@ Caveat: synthetic voices, n=4 commands × 2 voices; read the direction, not a
 point estimate. A real-voice replay would be better and is not reproducible —
 the takes were captured before dev capture became default and have been
 pruned.
+
+
+## Update 2026-12-22: prefix vs infix — when the slash keeps its space
+
+A real dictation exposed the gap: "let's use slash impeccable" landed as
+"let's use/impeccable". The old model was total gluing ("slash is a path
+separator"), and it glued the prefix mention to the word before it too.
+
+`/` has two written roles, and only one is ambiguous: it is always
+right-attached (`/ x` → `/x` is never wanted), so the only decision is
+**left-attachment**. An **infix separator** joins two operands and glues on both
+sides (`day/night`, `et/ou`, `endpoint/habits`). A **prefix sigil** starts a new
+token and stays separated from whatever precedes it (`let's use /impeccable`,
+`la /memory`, `/etc/hosts`).
+
+The decision is taken from the **token on the right** and the position, never
+from the left word:
+
+- line head, or after sentence punctuation → prefix (already true before);
+- preceded by a word + right token in the command ontology → prefix, keep the
+  space;
+- anything else → infix, glue as before.
+
+The multilingual guarantee comes from that asymmetry: no verb lists ("use",
+"lance", "tape") and no grammatical analysis, just a registry lookup against
+ASCII identifiers. "utilise slash impeccable" and "let's use slash impeccable"
+take the same path; "day slash night" and "qualité slash prix" fall through to
+glue because `night` and `prix` are not registered commands.
+
+The registry widened so new skills work with zero config: built-ins +
+`settings["slash_commands"]` + installed Claude Code commands (`commands/*.md`)
+and skills (`skills/*/SKILL.md`) discovered under `$CLAUDE_CONFIG_DIR` (or
+`~/.claude`), cached in 60 s buckets. Discovery can be turned off with
+`slash_discover_commands: false`; user extras still win.
+
+Learning new commands from line-head takes is intentionally left as a follow-up:
+the transform stays pure (no writes from preview/final passes), and the two
+existing sources already cover the real example. Accepted cost, unchanged in
+spirit: a path segment that is also a command name ("endpoint slash memory")
+becomes `endpoint /memory`.
