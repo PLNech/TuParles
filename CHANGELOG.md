@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — the slash keeps its space
+## 0.8.2 — 2026-12-22 · the slash keeps its space
 
 ### Fixed
 - **Spoken slash commands keep the space before them.** A prefix mention
