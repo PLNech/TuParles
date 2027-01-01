@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · a quiet voice keeps its language
+## 0.9.0 — 2027-01-01 · a quiet voice keeps its language
 
 ### Fixed
 - **A soft-spoken English take no longer turns into French halfway through.**
