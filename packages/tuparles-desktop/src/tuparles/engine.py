@@ -27,6 +27,7 @@ import tempfile
 import threading
 import time
 import wave
+from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
 
@@ -788,11 +789,137 @@ class MlxEngine:
                 s.get("text", "").strip() for s in segments
             ).strip()
 
+    def _speech_chunks(self, audio: np.ndarray) -> list[tuple[int, int]]:
+        """Slices between detected pauses, each at least half a second."""
+        from tuparles.incremental import _pauses
+
+        pauses = _pauses(audio)
+        if not pauses:
+            return []
+        bounds = [0, *pauses, audio.size]
+        merged: list[list[int]] = []
+        for a, b in pairwise(bounds):
+            if b <= a:
+                continue
+            if merged and b - a < SAMPLE_RATE // 2:
+                merged[-1][1] = b
+            else:
+                merged.append([a, b])
+        if len(merged) > 1 and merged[0][1] - merged[0][0] < SAMPLE_RATE // 2:
+            merged[1][0] = merged[0][0]
+            merged.pop(0)
+        chunks = [(a, b) for a, b in merged if b - a >= SAMPLE_RATE // 2]
+        return chunks if len(chunks) >= 2 else []
+
+    def _language_runs(
+        self, audio: np.ndarray
+    ) -> list[tuple[int, int, str]] | None:
+        """Pause-delimited language runs, or None when the buffer reads as one.
+
+        A whole-buffer conditioning token cannot serve a code-switch: on a
+        short mixed take (under 30 s there is ONE vote window, so `_take_mixed`
+        is false and the per-segment repair is skipped) the dominant language
+        translated or dropped the other-language clauses (2027-01-01 synthetic
+        forensics). Detect per pause-delimited chunk at the switch bar; only a
+        chunk at 0.85 or above can establish a run, unconfident chunks inherit
+        the nearest confident run, and fewer than two confident languages means
+        the normal single-language path is kept untouched.
+        """
+        if self._mlxt is None:
+            return None
+        chunks = self._speech_chunks(audio)
+        if not chunks:
+            return None
+        allowed = settings.get("languages") or []
+        labels: list[str | None] = []
+        for a, b in chunks:
+            pairs = self._detect_probs(prepare_pcm(audio[a:b]))
+            lang, prob = pick_language(pairs or [], allowed)
+            labels.append(
+                lang
+                if lang is not None and prob >= PARTIAL_LANG_SWITCH_CONFIDENCE
+                else None
+            )
+        if len({lang for lang in labels if lang}) < 2:
+            return None
+        # Unconfident chunks join the nearest confident run (previous on a tie).
+        for i, label in enumerate(labels):
+            if label is not None:
+                continue
+            left = next(
+                (labels[j] for j in range(i - 1, -1, -1) if labels[j]), None
+            )
+            right = next(
+                (labels[j] for j in range(i + 1, len(labels)) if labels[j]), None
+            )
+            labels[i] = left if left is not None else right
+        runs: list[tuple[int, int, str]] = []
+        for (a, b), lang in zip(chunks, labels, strict=True):
+            if runs and runs[-1][2] == lang:
+                runs[-1] = (runs[-1][0], b, lang)
+            else:
+                runs.append((a, b, lang))
+        return runs if len(runs) >= 2 else None
+
+    def _transcribe_runs(
+        self,
+        audio: np.ndarray,
+        runs: list[tuple[int, int, str]],
+        context: str | None,
+    ) -> Transcription:
+        """Decode each language run in its own language and stitch the result."""
+        texts: list[str] = []
+        durations: dict[str, int] = {}
+        segments: list[dict] = []
+        for index, (a, b, lang) in enumerate(runs):
+            result = self._decode(
+                prepare_pcm(audio[a:b]),
+                context=context if index == 0 else None,
+                word_timestamps=True,
+                language=lang,
+            )
+            text = (result.get("text") or "").strip()
+            if text:
+                texts.append(text)
+            durations[lang] = durations.get(lang, 0) + (b - a)
+            shift = a / SAMPLE_RATE
+            for seg in result.get("segments") or []:
+                shifted = dict(seg)
+                shifted["start"] = float(seg.get("start") or 0.0) + shift
+                shifted["end"] = float(seg.get("end") or 0.0) + shift
+                words = []
+                for word in seg.get("words") or []:
+                    moved = dict(word)
+                    for key in ("start", "end"):
+                        if moved.get(key) is not None:
+                            moved[key] = float(moved[key]) + shift
+                    words.append(moved)
+                shifted["words"] = words
+                segments.append(shifted)
+        self.last_segments = segments
+        self._take_mixed = True
+        dominant = max(durations, key=durations.__getitem__)
+        return Transcription(
+            " ".join(texts).strip(),
+            language=dominant,
+            language_prob=None,
+            words=_words_from_mlx(segments),
+        )
+
     def transcribe(
-        self, audio: np.ndarray, context: str | None = None
+        self,
+        audio: np.ndarray,
+        context: str | None = None,
+        *,
+        split_languages: bool = True,
     ) -> Transcription:
         if audio.size == 0:
             return Transcription("")
+        forced = self._forced_language()
+        if forced is None and split_languages:
+            runs = self._language_runs(audio)
+            if runs is not None:
+                return self._transcribe_runs(audio, runs, context)
         pcm = prepare_pcm(audio)
         language, prob = self._language(pcm, final=True)
         result = self._decode(
@@ -803,9 +930,20 @@ class MlxEngine:
         # selection): the conditioning token is the thing that flips, and
         # re-encoding with the same forced language would reproduce the same
         # text. Still runs when the take's language came from detection.
-        if self._forced_language() is None:
+        if forced is None:
             self._validate_and_correct_segments(result, language, audio)
         return _transcription_from_mlx(result, language, prob)
+
+    def transcribe_group(
+        self, audio: np.ndarray, context: str | None = None
+    ) -> Transcription:
+        """Decode one pause-group without the per-chunk language sweep.
+
+        The incremental path already tracks the group's language and probes
+        pauses for a switch; re-detecting every chunk here would pay encoder
+        passes on each committed piece and eat the latency budget.
+        """
+        return self.transcribe(audio, context, split_languages=False)
 
     def decode_known_language(self, audio: np.ndarray, language: str) -> Transcription:
         """Decode audio whose language the caller already established."""

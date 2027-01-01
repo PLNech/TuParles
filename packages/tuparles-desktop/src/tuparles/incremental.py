@@ -203,6 +203,16 @@ class IncrementalTake:
         """Command confirmation and quiet retries use this take's tracker."""
         return self._decoder.transcribe(audio, context)
 
+    def _transcribe_group(
+        self, audio: np.ndarray, context: str | None = None
+    ) -> Transcription:
+        """A committed prefix or tail is one language group by construction;
+        engines that can split a mixed buffer offer a group-level decode."""
+        group = getattr(self._decoder, "transcribe_group", None)
+        if callable(group):
+            return group(audio, context)
+        return self._decoder.transcribe(audio, context)
+
     def transcribe_partial(self, audio: np.ndarray) -> str:
         return self._decoder.transcribe_partial(audio[-PARTIAL_WINDOW_S * SR :])
 
@@ -313,7 +323,7 @@ class IncrementalTake:
                 and not any(p >= n - SR // 2 for p in _pauses(audio))
             ):
                 return self._decoder.decode_known_language(audio, language)
-        return self._decoder.transcribe(audio)
+        return self._transcribe_group(audio)
 
     def update(self, audio: np.ndarray, *, offset: int = 0) -> str:
         """Consume a bounded snapshot with its absolute first sample index."""
@@ -346,7 +356,7 @@ class IncrementalTake:
         if cut is not None:
             prefix = pending[:cut]
             policy = _policy()
-            result = self._decoder.transcribe(prefix)
+            result = self._transcribe_group(prefix)
             if not _usable(result, cut) or (
                 self._policy is not None and policy != self._policy
             ):

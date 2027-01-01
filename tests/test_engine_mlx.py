@@ -547,6 +547,127 @@ def test_forced_language_skips_detection_and_validation(monkeypatch):
     assert out.language_prob is None  # forced: no detection, no prob
 
 
+def test_quiet_monolingual_timeline_keeps_english(monkeypatch):
+    """The 2027-01-01 replay at the decision layer: borderline French preview
+    readings never flip the en lock, and the 0.658 final tail vote defers."""
+    fake = _FakeMlx(language="en")
+    eng = _engine(
+        monkeypatch,
+        fake,
+        readings=[
+            {"en": 0.679},
+            {"fr": 0.727},
+            {"fr": 0.775},
+            {"en": 0.63},
+            {"fr": 0.789},
+            {"en": 0.865},
+            {"fr": 0.658, "en": 0.34},
+        ],
+    )
+    audio = np.zeros(4 * 16_000, dtype=np.int16)
+    for _ in range(6):
+        eng.transcribe_partial(audio)
+        assert eng.partial_language == "en"
+    out = eng.transcribe(audio)
+    assert fake.calls[-1]["language"] == "en"
+    assert out.language == "en"
+
+
+def _paused_audio() -> np.ndarray:
+    """1.2 s speech, a 0.4 s pause, then 3.0 s speech → two pause chunks."""
+    return np.concatenate(
+        [
+            np.full(19_200, 6000, dtype=np.int16),
+            np.zeros(6_400, dtype=np.int16),
+            np.full(48_000, 6000, dtype=np.int16),
+        ]
+    )
+
+
+def test_mixed_pause_chunks_decode_each_run_in_its_language(monkeypatch):
+    """A short mixed take has one vote window (mixed=False), so a single
+    conditioning token translated or dropped the other language. The full
+    decode routes each confident pause chunk to its own language instead."""
+    fake = _FakeMlx(text="bonjour fan out")
+    eng = _engine(
+        monkeypatch,
+        fake,
+        readings=[{"en": 0.99, "fr": 0.01}, {"fr": 0.99, "en": 0.01}],
+    )
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    audio = _paused_audio()
+    out = eng.transcribe(audio)
+    calls = fake.calls[1:]  # skip the constructor warmup
+    assert [call["language"] for call in calls] == ["en", "fr"]
+    assert out.text == "bonjour fan out bonjour fan out"
+    assert out.language == "fr"  # 3.2 s French run beats the 1.4 s English one
+    assert out.language_prob is None
+    assert out.words[0].start == pytest.approx(0.0)
+    assert out.words[2].start == pytest.approx(1.4)  # shifted by the run offset
+    assert eng.last_segments[1]["start"] == pytest.approx(1.4)
+
+
+def test_unconfident_chunks_do_not_open_a_language_split(monkeypatch):
+    """A sub-0.85 chunk reading cannot establish a second language."""
+    fake = _FakeMlx(language="en")
+    eng = _engine(
+        monkeypatch,
+        fake,
+        readings=[
+            {"en": 0.99, "fr": 0.01},  # first chunk: confident en
+            {"fr": 0.80, "en": 0.05},  # second chunk: below the switch bar
+            {"en": 0.70, "fr": 0.20},  # the whole-buffer vote
+        ],
+    )
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    out = eng.transcribe(_paused_audio())
+    calls = fake.calls[1:]
+    assert len(calls) == 1
+    assert calls[0]["language"] == "en"
+    assert out.language == "en"
+
+
+def test_forced_language_skips_the_pause_chunk_sweep(monkeypatch):
+    fake = _FakeMlx(language="en")
+    eng = _engine(monkeypatch, fake)
+    eng._mlxt.ModelHolder.model.detect_language = lambda _w: (_ for _ in ()).throw(
+        AssertionError("detection must be bypassed under a lock")
+    )
+    monkeypatch.setattr(
+        engine.settings,
+        "get",
+        lambda key: {"language_lock": "en", "languages": ["fr", "en"]}.get(key),
+    )
+    out = eng.transcribe(_paused_audio())
+    assert out.language == "en"
+    assert len(fake.calls[1:]) == 1
+
+
+def test_group_decode_does_not_sweep_chunks(monkeypatch):
+    """Incremental groups skip the chunk sweep so commits stay in budget."""
+    fake = _FakeMlx(language="en")
+    eng = _engine(monkeypatch, fake, readings=[{"en": 0.7, "fr": 0.2}])
+    _full_detector(eng)
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    calls = []
+    detect = eng._detect_probs
+
+    def counted(pcm):
+        calls.append(pcm.size)
+        return detect(pcm)
+
+    monkeypatch.setattr(eng, "_detect_probs", counted)
+    out = eng.transcribe_group(_paused_audio())
+    assert len(calls) == 1  # the vote only, no per-chunk passes
+    assert out.language == "en"
+
+
 # ── the chooser ──────────────────────────────────────────────────────────────
 
 
