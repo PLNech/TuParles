@@ -77,6 +77,25 @@ TUNED_VAD_PARAMETERS = {
 # partials, spanning the rest of the take, had been French all along.
 LANG_WINDOW_S = 30
 LANG_VOTE_MAX_WINDOWS = 6
+# Multi-scale vote (2027-01-02): the full path votes across 30 s, 10 s and 4 s
+# windows so one scale cannot outvote another silently; scale disagreement
+# drops confidence below the conditioning floor and hands the decision to the
+# tracker / acoustic arbiter instead of conditioning on a brittle guess.
+LANG_MEDIUM_WINDOW_S = 10
+LANG_SHORT_WINDOW_S = 4
+LANG_MEDIUM_MAX_WINDOWS = 4
+LANG_SHORT_MAX_WINDOWS = 5
+
+# Acoustic language arbiter. Whisper conditioned on the wrong language still
+# translates instead of failing loudly, but that decode is measurably less
+# confident: on the 2027-01-01 take the English-conditioned decode averaged
+# 0.90 word probability against 0.765 for the French translation (0.62 in the
+# quiet middle). Below the floor, decode the other selected language(s) and
+# keep the more confident one when it clears both the absolute and relative
+# margin (same-text decodes stay within ~0.03; translations differ by 0.13+).
+DECODE_QUALITY_FLOOR = 0.80
+DECODE_QUALITY_MARGIN = 0.05
+DECODE_QUALITY_RATIO = 1.05
 
 
 def _detect_window_starts(n_samples: int) -> list[int]:
@@ -90,6 +109,19 @@ def _detect_window_starts(n_samples: int) -> list[int]:
     if n_samples <= window:
         return [0]
     count = max(1, min(LANG_VOTE_MAX_WINDOWS, round(n_samples / window)))
+    if count == 1:
+        return [0]
+    span = n_samples - window
+    return [round(i * span / (count - 1)) for i in range(count)]
+
+
+def _sample_starts(n_samples: int, window_s: int, max_windows: int) -> list[int]:
+    """Evenly spaced window starts at one scale, or [] when the buffer is
+    shorter than the window (a short take still votes at the 30 s scale)."""
+    window = window_s * SAMPLE_RATE
+    if n_samples <= window:
+        return []
+    count = max(1, min(max_windows, round(n_samples / window)))
     if count == 1:
         return [0]
     span = n_samples - window
@@ -544,37 +576,65 @@ class MlxEngine:
         lang, prob, _mixed = self._detect_vote(pcm)
         return lang, prob
 
-    def _detect_vote(self, pcm: np.ndarray) -> tuple[str | None, float | None, bool]:
+    def _detect_vote(
+        self, pcm: np.ndarray, *, multiscale: bool = False
+    ) -> tuple[str | None, float | None, bool]:
         """`_detect` plus the flag the repair pass needs: did confident windows
         disagree? A mixed take is the only one where a within-selection segment
         may legitimately be in another language; on a monolingual take the same
         reading is far more likely a flaky window, and re-encoding on it would
         translate good text. "Confident" is the switch bar: borderline readings
-        of a quiet take must not mark it mixed and open the repair pass."""
+        of a quiet take must not mark it mixed and open the repair pass.
+
+        With `multiscale`, the buffer also votes in 10 s and 4 s windows. If
+        those scales disagree on a winner, confidence is halved (always below
+        the conditioning floor) so the tracker or the acoustic arbiter decides;
+        agreement keeps the existing probability scale."""
         if self._mlxt is None:
             return None, None, False
-        window_samples = LANG_WINDOW_S * SAMPLE_RATE
         allowed = settings.get("languages") or []
+        specs: list[tuple[list[int], int]] = [
+            (_detect_window_starts(pcm.size), LANG_WINDOW_S * SAMPLE_RATE)
+        ]
+        if multiscale:
+            for window_s, cap in (
+                (LANG_MEDIUM_WINDOW_S, LANG_MEDIUM_MAX_WINDOWS),
+                (LANG_SHORT_WINDOW_S, LANG_SHORT_MAX_WINDOWS),
+            ):
+                starts = _sample_starts(pcm.size, window_s, cap)
+                if starts:
+                    specs.append((starts, window_s * SAMPLE_RATE))
         votes: dict[str, float] = {}
         confident: set[str] = set()
+        scale_winners: set[str] = set()
         windows = 0
-        for start in _detect_window_starts(pcm.size):
-            pairs = self._detect_probs(pcm[start : start + window_samples])
-            if not pairs:
-                continue
-            lang, prob = pick_language(pairs, allowed)
-            if lang is None:
-                continue
-            votes[lang] = votes.get(lang, 0.0) + float(prob)
-            if float(prob) >= PARTIAL_LANG_SWITCH_CONFIDENCE:
-                confident.add(lang)
-            windows += 1
+        for starts, window_samples in specs:
+            scale_votes: dict[str, float] = {}
+            scale_windows = 0
+            for start in starts:
+                pairs = self._detect_probs(pcm[start : start + window_samples])
+                if not pairs:
+                    continue
+                lang, prob = pick_language(pairs, allowed)
+                if lang is None:
+                    continue
+                votes[lang] = votes.get(lang, 0.0) + float(prob)
+                scale_votes[lang] = scale_votes.get(lang, 0.0) + float(prob)
+                if float(prob) >= PARTIAL_LANG_SWITCH_CONFIDENCE:
+                    confident.add(lang)
+                windows += 1
+                scale_windows += 1
+            if scale_windows:
+                scale_winners.add(max(scale_votes, key=scale_votes.__getitem__))
         if not votes or windows == 0:
             return None, None, False
         lang = max(votes, key=votes.__getitem__)
         # Mean per-window confidence for the winner: same scale as one window's
         # raw prob, so the shared PARTIAL_LANG_CONFIDENCE floor keeps meaning.
-        return lang, votes[lang] / windows, len(confident) > 1
+        prob = votes[lang] / windows
+        if len(scale_winners) > 1:
+            prob *= 0.5
+        return lang, prob, len(confident) > 1
 
     def _detect_probs(self, pcm: np.ndarray) -> list[tuple[str, float]] | None:
         """The probability table for ONE 30 s window, or None on failure."""
@@ -592,7 +652,7 @@ class MlxEngine:
             return None
 
     def _language(
-        self, pcm: np.ndarray, *, final: bool = False
+        self, pcm: np.ndarray, *, final: bool = False, multiscale: bool = False
     ) -> tuple[str | None, float | None]:
         """(language, detection prob) for this buffer.
 
@@ -607,14 +667,17 @@ class MlxEngine:
         read English audio fr at 0.66 after the tail's own previews had locked
         en at 0.96 (2027-01-01 forensics), and overriding turned the last
         sentence into a French translation. An unconfident vote defers to the
-        tracker: stickier than one doubtful read.
+        tracker: stickier than one doubtful read. The full path also votes at
+        several window scales (`multiscale`); scales that disagree drop the
+        vote below the conditioning floor so the decoder's own confidence
+        (`_arbitrate_decode`) can decide instead of a brittle token.
         """
         forced = self._forced_language()
         if forced is not None:
             if not final:
                 self.preview_vote = (None, None)
             return forced, None
-        detected, prob, mixed = self._detect_vote(pcm)
+        detected, prob, mixed = self._detect_vote(pcm, multiscale=multiscale)
         if final:
             # The repair pass reads this: only a take whose confident windows
             # disagree can legitimately hold a segment in another language.
@@ -662,6 +725,57 @@ class MlxEngine:
         # only wants text. Kept on the engine so both read one decode.
         self.last_segments = result.get("segments") or []
         return result
+
+    def _arbitrate_decode(
+        self,
+        result: dict,
+        language: str | None,
+        prob: float | None,
+        pcm: np.ndarray,
+        context: str | None,
+        *,
+        adopt: bool = True,
+    ) -> tuple[dict, str | None, float | None]:
+        """Second opinion when the decode itself looks unsure.
+
+        Runs whenever an auto/multi-selected decode's confidence is below
+        DECODE_QUALITY_FLOOR, even when LID was confident: a confident LID on
+        French-accented English still produced a poor decode (synthetic accent
+        trap: fr 0.678 against en 0.730), while a translator-mode decode on the
+        real take scored 0.765 against 0.90. Decode the other selected
+        language(s) and keep the alternative when its mean word probability
+        beats the current decode by both the absolute and relative margin.
+        Adopts the corrected language into the sticky tracker so later
+        previews and groups follow the correction."""
+        quality = _decode_quality(result)
+        if quality is None or quality >= DECODE_QUALITY_FLOOR:
+            return result, language, prob
+        selected = settings.get("languages") or []
+        if len(selected) < 2:
+            return result, language, prob
+        used = language or result.get("language")
+        best_quality, best_lang, best_result = quality, used, result
+        for alt in (lang for lang in selected if lang != used):
+            try:
+                alternative = self._decode(
+                    pcm, context=context, word_timestamps=True, language=alt
+                )
+            except Exception:
+                continue
+            alt_quality = _decode_quality(alternative)
+            if alt_quality is None:
+                continue
+            if (
+                alt_quality >= best_quality + DECODE_QUALITY_MARGIN
+                and alt_quality >= best_quality * DECODE_QUALITY_RATIO
+            ):
+                best_quality, best_lang, best_result = alt_quality, alt, alternative
+        self.last_segments = best_result.get("segments") or []
+        if best_result is result:
+            return result, language, prob
+        if adopt and best_lang:
+            self._partial_lang.adopt(best_lang)
+        return best_result, best_lang, None
 
     # ── Post-decode language validation (translation-flip guard) ───────────
     # Mirrors GpuEngine._validate_and_correct_segments, adapted to mlx-whisper's
@@ -871,6 +985,7 @@ class MlxEngine:
         texts: list[str] = []
         durations: dict[str, int] = {}
         segments: list[dict] = []
+        qualities: list[tuple[float | None, int]] = []
         for index, (a, b, lang) in enumerate(runs):
             result = self._decode(
                 prepare_pcm(audio[a:b]),
@@ -878,6 +993,10 @@ class MlxEngine:
                 word_timestamps=True,
                 language=lang,
             )
+            run_words = sum(
+                len(seg.get("words") or []) for seg in result.get("segments") or []
+            )
+            qualities.append((_decode_quality(result), max(1, run_words)))
             text = (result.get("text") or "").strip()
             if text:
                 texts.append(text)
@@ -899,11 +1018,16 @@ class MlxEngine:
         self.last_segments = segments
         self._take_mixed = True
         dominant = max(durations, key=durations.__getitem__)
+        known = [(q, n) for q, n in qualities if q is not None]
+        confidence = (
+            sum(q * n for q, n in known) / sum(n for _, n in known) if known else None
+        )
         return Transcription(
             " ".join(texts).strip(),
             language=dominant,
             language_prob=None,
             words=_words_from_mlx(segments),
+            confidence=confidence,
         )
 
     def transcribe(
@@ -921,10 +1045,16 @@ class MlxEngine:
             if runs is not None:
                 return self._transcribe_runs(audio, runs, context)
         pcm = prepare_pcm(audio)
-        language, prob = self._language(pcm, final=True)
+        language, prob = self._language(
+            pcm, final=True, multiscale=split_languages
+        )
         result = self._decode(
             pcm, context=context, word_timestamps=True, language=language
         )
+        if forced is None:
+            result, language, prob = self._arbitrate_decode(
+                result, language, prob, pcm, context
+            )
         # Post-decode language validation: fix segment-level translation flips.
         # Skipped when configuration FORCED the language (lock / single
         # selection): the conditioning token is the thing that flips, and
@@ -983,7 +1113,34 @@ def _transcription_from_mlx(
         language=result.get("language") or language,
         language_prob=probability,
         words=_words_from_mlx(result.get("segments") or []),
+        confidence=_decode_quality(result),
     )
+
+
+def _decode_quality(result: dict) -> float | None:
+    """Mean decode confidence in [0, 1], or None when nothing is measurable.
+
+    Mean per-word probability when the decode returned word timings; otherwise
+    exp(mean segment avg_logprob), which lands on a comparable scale (0.78 vs
+    0.54 for the 2027-01-01 tail's en/fr decodes, against 0.83 vs 0.60 in word
+    probabilities). Used by the acoustic language arbiter."""
+    segments = result.get("segments") or []
+    probs = [
+        float(word["probability"])
+        for seg in segments
+        for word in (seg.get("words") or [])
+        if word.get("probability") is not None
+    ]
+    if probs:
+        return sum(probs) / len(probs)
+    logprobs = [
+        float(seg["avg_logprob"])
+        for seg in segments
+        if seg.get("avg_logprob") is not None
+    ]
+    if logprobs:
+        return float(np.exp(np.mean(logprobs)))
+    return None
 
 
 def _words_from_mlx(segments) -> list[Word]:

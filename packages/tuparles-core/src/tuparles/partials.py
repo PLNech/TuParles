@@ -168,6 +168,15 @@ class StickyLanguage:
         self._candidate: str | None = None
         self._streak = 0
 
+    def adopt(self, language: str | None) -> None:
+        """Correct the lock from stronger decode evidence (the acoustic
+        arbiter: a decode in this language was clearly more confident than the
+        one conditioned on the current lock). Later previews and groups follow
+        the correction."""
+        self._lang = language
+        self._candidate = None
+        self._streak = 0
+
     @property
     def language(self) -> "str | None":
         return self._lang

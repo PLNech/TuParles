@@ -21,6 +21,15 @@
   and, when two confident languages appear, decodes each run in its own
   language and stitches the timings. Incremental commits keep the fast
   group-level decode.
+- **The language decision votes at several scales and gets an acoustic second
+  opinion.** The full decode votes across 30 s, 10 s and 4 s windows; scales
+  that disagree drop below the conditioning floor instead of forcing a
+  token. When the decode's mean word probability is below 0.80, the other
+  selected language(s) are decoded and the more confident transcript wins
+  (it also corrects the sticky tracker, so later previews and groups follow
+  the correction). On the 2027-01-01 take a fresh no-tracker decode now
+  returns English at 0.90 confidence instead of French.
+  `Transcription.confidence` carries the measured score.
 
 ### Infra
 - **Synthetic language-robustness eval** (`scripts/eval_language_robustness.py`):

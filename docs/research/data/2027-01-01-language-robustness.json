@@ -10,7 +10,7 @@
       "language": "en",
       "used_incremental": false,
       "audio_s": 11.77,
-      "decode_s": 2.33,
+      "decode_s": 18.73,
       "summary": {
         "segments": 1,
         "anchors": 4,
@@ -35,7 +35,7 @@
       "language": "en",
       "used_incremental": false,
       "audio_s": 11.77,
-      "decode_s": 3.38,
+      "decode_s": 23.14,
       "summary": {
         "segments": 1,
         "anchors": 4,
@@ -60,7 +60,7 @@
       "language": "fr",
       "used_incremental": false,
       "audio_s": 9.65,
-      "decode_s": 1.75,
+      "decode_s": 9.09,
       "summary": {
         "segments": 1,
         "anchors": 4,
@@ -85,7 +85,7 @@
       "language": "fr",
       "used_incremental": false,
       "audio_s": 9.65,
-      "decode_s": 3.34,
+      "decode_s": 33.23,
       "summary": {
         "segments": 1,
         "anchors": 4,
@@ -110,7 +110,7 @@
       "language": "fr",
       "used_incremental": false,
       "audio_s": 10.29,
-      "decode_s": 1.9,
+      "decode_s": 26.9,
       "summary": {
         "segments": 1,
         "anchors": 4,
@@ -135,7 +135,7 @@
       "language": "fr",
       "used_incremental": false,
       "audio_s": 10.29,
-      "decode_s": 3.2,
+      "decode_s": 15.07,
       "summary": {
         "segments": 1,
         "anchors": 4,
@@ -160,7 +160,7 @@
       "language": "en",
       "used_incremental": false,
       "audio_s": 16.08,
-      "decode_s": 3.08,
+      "decode_s": 10.67,
       "summary": {
         "segments": 2,
         "anchors": 6,
@@ -190,7 +190,7 @@
       "language": "en",
       "used_incremental": true,
       "audio_s": 16.08,
-      "decode_s": 5.62,
+      "decode_s": 20.14,
       "summary": {
         "segments": 2,
         "anchors": 6,
@@ -220,7 +220,7 @@
       "language": "en",
       "used_incremental": false,
       "audio_s": 17.11,
-      "decode_s": 3.12,
+      "decode_s": 12.03,
       "summary": {
         "segments": 2,
         "anchors": 6,
@@ -250,7 +250,7 @@
       "language": "en",
       "used_incremental": true,
       "audio_s": 17.11,
-      "decode_s": 5.35,
+      "decode_s": 18.19,
       "summary": {
         "segments": 2,
         "anchors": 6,
@@ -280,7 +280,7 @@
       "language": "en",
       "used_incremental": false,
       "audio_s": 16.53,
-      "decode_s": 3.2,
+      "decode_s": 18.63,
       "summary": {
         "segments": 3,
         "anchors": 6,
@@ -315,7 +315,7 @@
       "language": "en",
       "used_incremental": true,
       "audio_s": 16.53,
-      "decode_s": 4.92,
+      "decode_s": 22.14,
       "summary": {
         "segments": 3,
         "anchors": 6,
@@ -350,7 +350,7 @@
       "language": "en",
       "used_incremental": false,
       "audio_s": 17.11,
-      "decode_s": 3.6,
+      "decode_s": 11.11,
       "summary": {
         "segments": 4,
         "anchors": 6,
@@ -390,7 +390,7 @@
       "language": "en",
       "used_incremental": true,
       "audio_s": 17.11,
-      "decode_s": 6.33,
+      "decode_s": 34.38,
       "summary": {
         "segments": 4,
         "anchors": 6,
@@ -430,7 +430,7 @@
       "language": "en",
       "used_incremental": false,
       "audio_s": 16.08,
-      "decode_s": 3.33,
+      "decode_s": 20.11,
       "summary": {
         "segments": 2,
         "anchors": 6,
@@ -460,7 +460,7 @@
       "language": "en",
       "used_incremental": true,
       "audio_s": 16.08,
-      "decode_s": 5.9,
+      "decode_s": 46.72,
       "summary": {
         "segments": 2,
         "anchors": 6,
@@ -490,7 +490,7 @@
       "language": "en",
       "used_incremental": false,
       "audio_s": 15.33,
-      "decode_s": 3.12,
+      "decode_s": 16.95,
       "summary": {
         "segments": 3,
         "anchors": 6,
@@ -525,7 +525,7 @@
       "language": "fr",
       "used_incremental": true,
       "audio_s": 15.33,
-      "decode_s": 4.53,
+      "decode_s": 16.62,
       "summary": {
         "segments": 3,
         "anchors": 6,

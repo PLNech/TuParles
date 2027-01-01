@@ -45,6 +45,11 @@ class Transcription:
     # word_timestamps); None on engines that don't (qwen runs --silent). The
     # doubt UI degrades to no-dimming when absent — GPU-or-CPU, never GPU-or-nothing.
     words: list[Word] | None = None
+    # Mean decode confidence in [0, 1] when the engine can measure it:
+    # MLX's mean word probability, falling back to exp(avg_logprob). The
+    # acoustic language arbiter compares candidate languages on this scale
+    # (a wrong conditioning token translates with visibly lower confidence).
+    confidence: float | None = None
 
 
 def words_from_segments(segments) -> list[Word]:

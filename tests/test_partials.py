@@ -99,3 +99,10 @@ class TestStickyLanguage:
         t = StickyLanguage(confidence=0.6, stable=2)
         t.update("en", 0.9)
         assert t.update(None, None) == "en"
+
+    def test_adopt_corrects_the_lock(self):
+        t = StickyLanguage(confidence=0.6, stable=2)
+        t.update("en", 0.9)
+        t.adopt("fr")
+        assert t.language == "fr"
+        assert t.update("en", 0.7) == "fr"  # a fresh lock, not a stale streak

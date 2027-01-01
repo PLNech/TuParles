@@ -115,6 +115,43 @@ its full fallback still uses the split path. On `565.wav` the chunk sweep
 finds English above 0.85 twice (0.865) and French no higher than 0.789, so it
 does not split: the tracker fix still decides and the result stays English.
 
+## Multi-scale voting and the acoustic arbiter (2027-01-02)
+
+Three evidence channels now vote instead of one hard threshold:
+
+- **Multi-scale LID vote** on the full decode: 30 s, 10 s and 4 s windows
+  (capped at 2, 4 and 5 windows; 11 encoder passes for a 46 s take). Each
+  scale votes; if the scales disagree on a winner, the combined probability is
+  halved, which always lands below the 0.6 conditioning floor. The decision
+  then falls to the tracker or the acoustic arbiter instead of conditioning
+  on one brittle reading. Incremental groups and 1 Hz previews keep the fast
+  single-window vote, so the live latency budget is unchanged.
+- **Acoustic arbiter** (`_decode_quality`, `_arbitrate_decode`): mean per-word
+  probability of the decode, `exp(avg_logprob)` when word probabilities are
+  absent. When an auto/multi-selected decode is below 0.80, even after a
+  confident LID, the other selected language(s) are decoded and kept if they
+  beat the current decode by 0.05 absolute and 1.05x relative. A wrong
+  conditioning token translates with visibly lower confidence (565 whole:
+  fr 0.765 vs en 0.90; quiet middle: 0.62 vs 0.93), while same-text decodes
+  stay within ~0.03. The correction is adopted into the sticky tracker
+  (`StickyLanguage.adopt`) so later previews and committed groups follow it;
+  this is the background correction channel during capture. Results also
+  carry `Transcription.confidence`.
+- **Pause-chunk runs** (earlier section) remain the short-scale boundary
+  detector for the full path.
+
+Measured on the real take: a fresh whole-take transcribe with NO preview
+tracker now returns English, confidence 0.90, instead of a French translation
+(the arbiter corrected the 0.765 fr decode). The incremental replay stays
+English end to end. The synthetic eval keeps 0 gated failures and 72/76
+anchors on both arms. The accent trap is still diagnostic at 1/4: on the
+4-clause clip the French decode scores 0.782 against 0.688 for English, so
+the arbiter keeps fr (the acoustic channel is also fooled by the strongest
+accent; it does not claim to fix that). Cost: the multi-scale vote adds up to
+about a second of detection on a 46 s full decode; the arbiter spends one
+extra decode only when quality is below 0.80, and the incremental group path
+skips the multi-scale sweep.
+
 ## Synthetic verification
 
 `scripts/eval_language_robustness.py` builds pause-delimited EN / FR /
@@ -144,27 +181,35 @@ sticky-switch property sweep; `tests/test_language_robustness_mlx.py` (marker
   en 0.96 lock stays en); `test_quiet_monolingual_timeline_keeps_english`
   replays the full 0.679 / 0.727 / 0.775 / 0.865 / 0.658 timeline;
   `test_mixed_pause_chunks_decode_each_run_in_its_language` and the
-  unconfident-chunk / forced-lock / group-skip tests pin the run splitter.
+  unconfident-chunk / forced-lock / group-skip tests pin the run splitter;
+  `test_multiscale_vote_samples_three_scales` and
+  `test_multiscale_vote_drops_confidence_when_scales_disagree` pin the
+  multi-scale vote; `test_arbiter_picks_more_confident_decode_and_adopts` and
+  `test_arbiter_stands_down_when_decode_is_confident` pin the acoustic
+  arbiter.
+- `tests/test_partials.py`: `test_adopt_corrects_the_lock` pins the tracker
+  correction hook.
 - `tests/test_language_robustness.py`: scoring, diagnostic gating, and a
   50-timeline property sweep that below-0.85 contrary readings never flip a
   locked language.
 
 ## What this does not fix
 
-Language ID on quiet, accented speech remains unreliable in the 0.6-0.8 band,
-and the detector can still start a take on the wrong language if the first
-locked window is a misread and later true readings stay under 0.85. The known
-mirror cost of the switch bar is pinned in
-`test_known_tradeoff_quiet_genuine_switch_needs_the_switch_bar`: a genuine switch whose readings stay
-under 0.85 keeps the old lock. A take where no previews ran (engine path
-outside the live daemon, or partials disabled) has no tracker evidence and
-still trusts a single confident vote at 0.6. A code-switch inside one
-pause-delimited chunk, with no pause or energy valley between languages,
-cannot be split by the full path and falls back to one language. Synthetic
-TTS reads language at 0.9-0.99 and cannot reproduce the real quiet voice's
-0.65-0.8 borderline band, so the recorded replay and the fake-detector
-timelines stay part of the regression story. The French-voice English accent
-trap (detector says `fr` at 0.99 on genuinely English words) needs an
-acoustic confidence check or a better LID model, not a threshold; the
-translation decode's segment logprob (-0.61 vs -0.24 on the 565 tail) is the
-promising signal to evaluate next.
+Language ID on quiet, accented speech remains unreliable in the 0.6-0.8 band.
+The acoustic arbiter rescues cases where the wrong language decodes with
+clearly lower confidence, but when both candidate languages look equally
+confident (the French-accent trap scores 0.782 fr against 0.688 en on the
+eval clip; a genuine quiet switch under 0.85 can also keep the old lock) the
+system still has to choose, and it keeps the tracker or the LID winner. A
+take where no previews ran and both candidate decodes fall below 0.80 now
+gets a quality-based decision at stop, but a short take with a confidently
+wrong LID and confident-looking decode can still pass. A code-switch inside
+one pause-delimited chunk, with no pause or energy valley between languages,
+cannot be split by the full path and falls back to one language. Corrections
+happen during capture (committed groups, tracker adoption) and at final
+assembly before delivery; text already delivered is never revised
+retroactively. Synthetic TTS reads language at 0.9-0.99 and cannot reproduce
+the real quiet voice's 0.65-0.8 borderline band, so the recorded replay and
+the fake-detector timelines stay part of the regression story. A better LID
+model (accent-robust language identification on short windows) is the next
+external dependency worth evaluating if the accent trap matters.

@@ -98,12 +98,15 @@ def _assemble(pieces: list[_Piece], offset: int) -> Transcription:
     """One raw transcript. Formatting and command interpretation stay downstream."""
     words: list[Word] = []
     durations: dict[str, int] = {}
+    quality: list[tuple[float, int]] = []
     for part in pieces:
         result = part.result
         if result.language:
             durations[result.language] = (
                 durations.get(result.language, 0) + part.end - part.start
             )
+        if result.confidence is not None:
+            quality.append((result.confidence, max(1, len(result.words or ()))))
         shift = (part.start - offset) / SR
         for word in result.words or ():
             words.append(
@@ -118,6 +121,12 @@ def _assemble(pieces: list[_Piece], offset: int) -> Transcription:
         " ".join(p.result.text.strip() for p in pieces),
         language=max(durations, key=durations.__getitem__) if durations else None,
         words=words or None,
+        confidence=(
+            sum(value * weight for value, weight in quality)
+            / sum(weight for _, weight in quality)
+            if quality
+            else None
+        ),
     )
 
 

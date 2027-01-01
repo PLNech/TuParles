@@ -1,5 +1,11 @@
 [
   {
+    "id": "multiscale-vote-acoustic-arbiter",
+    "subject": "Language decision votes at 30/10/4 s scales and gets an acoustic arbiter (mean word probability) that decodes the other selected language when confidence is low and adopts the correction into the sticky tracker",
+    "completedAt": "2027-01-02",
+    "learnings": "Hard thresholds on one LID window were brittle; three independent channels are sturdier: multi-scale vote (scale disagreement halves confidence below the floor), sticky moving-window previews, and the decode's own confidence (mean word probability; exp(avg_logprob) fallback). A wrong conditioning token translates with 0.13+ lower mean word probability while same-text decodes stay within ~0.03, so a 0.80 floor with 0.05/1.05 margins lets acoustics correct a wrong assessment (fresh 565 decode now en 0.90 instead of fr 0.765) and adopt the language for later previews/groups. Acoustic arbitration is not universal: the French-voice-English accent clip scores fr 0.782 vs en 0.688, so it stays diagnostic; same-confidence ties still defer to LID/tracker. Incremental groups skip the multi-scale sweep to keep the commit latency budget; correction happens during capture and before delivery, never retroactively on delivered text."
+  },
+  {
     "id": "mixed-take-pause-run-decode",
     "subject": "Short mixed-language MLX takes lost/translated a whole language on the whole-take path; pause-delimited 0.85-bar language runs decode each run in its own language, plus synthetic language-robustness eval",
     "completedAt": "2027-01-01",

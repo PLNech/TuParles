@@ -368,7 +368,7 @@ def _full_detector(eng):
 
 @pytest.mark.parametrize(
     ("selected", "expected_calls"),
-    [(["en", "fr"], 3), ([], 5), (["en", "xx"], 5)],
+    [(["en", "fr"], 12), ([], 14), (["en", "xx"], 14)],
 )
 def test_mlx_segment_checks_only_when_repair_is_possible(
     monkeypatch, selected, expected_calls
@@ -391,8 +391,8 @@ def test_mlx_segment_checks_only_when_repair_is_possible(
 
     monkeypatch.setattr(eng, "_detect_probs", counted)
     eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
-    # Three whole-take windows always vote. Unrestricted and unsupported
-    # selections still need the two additional segment checks.
+    # Three whole-take windows vote across three scales (12 passes). An
+    # unrestricted or unsupported selection still needs the two segment checks.
     assert len(calls) == expected_calls
 
 
@@ -444,7 +444,7 @@ def test_selected_language_segment_is_re_encoded_in_its_own_language(monkeypatch
         engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
     )
     _full_detector(eng)
-    out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
+    out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16), split_languages=False)
     assert out.text == "hello world bonjour à tous"
     assert fake.calls[-1]["language"] == "fr"
 
@@ -477,7 +477,7 @@ def test_monolingual_take_leaves_within_selection_segment_alone(monkeypatch):
     monkeypatch.setattr(
         engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
     )
-    out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16))
+    out = eng.transcribe(np.zeros(90 * 16_000, dtype=np.int16), split_languages=False)
     assert out.text == "hello world bonjour le monde"
     assert all(call.get("language") != "fr" for call in fake.calls)
 
@@ -488,7 +488,14 @@ def test_unselected_dominant_never_re_encodes(monkeypatch):
     fake = _FakeMlx(
         text="texto",
         language="es",
-        segments=[{"text": "texto", "start": 0.0, "end": 1.0, "words": []}],
+        segments=[
+            {
+                "text": "texto",
+                "start": 0.0,
+                "end": 1.0,
+                "words": [{"word": "texto", "probability": 1.0}],
+            }
+        ],
         reencode="should not happen",
         reencode_language="es",
     )
@@ -611,7 +618,20 @@ def test_mixed_pause_chunks_decode_each_run_in_its_language(monkeypatch):
 
 def test_unconfident_chunks_do_not_open_a_language_split(monkeypatch):
     """A sub-0.85 chunk reading cannot establish a second language."""
-    fake = _FakeMlx(language="en")
+    fake = _FakeMlx(
+        language="en",
+        segments=[
+            {
+                "text": "bonjour fan out",
+                "start": 0.0,
+                "end": 1.0,
+                "words": [
+                    {"word": "bonjour", "probability": 1.0},
+                    {"word": "fan out", "probability": 1.0},
+                ],
+            }
+        ],
+    )
     eng = _engine(
         monkeypatch,
         fake,
@@ -666,6 +686,128 @@ def test_group_decode_does_not_sweep_chunks(monkeypatch):
     out = eng.transcribe_group(_paused_audio())
     assert len(calls) == 1  # the vote only, no per-chunk passes
     assert out.language == "en"
+
+
+def test_multiscale_vote_samples_three_scales(monkeypatch):
+    fake = _FakeMlx()
+    eng = _engine(monkeypatch, fake, readings=[{"en": 0.9, "fr": 0.1}])
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    sizes = []
+    detect = eng._detect_probs
+
+    def counted(pcm):
+        sizes.append(pcm.size)
+        return detect(pcm)
+
+    monkeypatch.setattr(eng, "_detect_probs", counted)
+    lang, prob, mixed = eng._detect_vote(
+        np.zeros(46 * 16_000, dtype=np.int16), multiscale=True
+    )
+    assert len(sizes) == 11  # 2 long + 4 medium + 5 short windows
+    assert lang == "en"
+    assert prob == pytest.approx(0.9)
+    assert mixed is False
+
+
+def test_multiscale_vote_drops_confidence_when_scales_disagree(monkeypatch):
+    readings = (
+        [{"fr": 0.9, "en": 0.05}] * 2
+        + [{"en": 0.9, "fr": 0.05}] * 4
+        + [{"en": 0.9, "fr": 0.05}] * 5
+    )
+    eng = _engine(monkeypatch, _FakeMlx(), readings=readings)
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    lang, prob, mixed = eng._detect_vote(
+        np.zeros(46 * 16_000, dtype=np.int16), multiscale=True
+    )
+    assert lang == "en"  # overall plurality
+    assert mixed is True  # confident windows disagreed
+    assert prob is not None and prob < 0.6  # halved below the conditioning floor
+
+
+def test_arbiter_picks_more_confident_decode_and_adopts(monkeypatch):
+    """A wrong-language decode that translates is less confident; the arbiter
+    decodes the other selected language, keeps the better one, and adopts it."""
+
+    class Fake(_FakeMlx):
+        def _transcribe(self, audio, **kwargs):
+            self.calls.append(kwargs)
+            lang = kwargs.get("language") or self._language
+            prob = {"fr": 0.55, "en": 0.9}.get(lang, 0.8)
+            text = "traduction" if lang == "fr" else "the real words"
+            return {
+                "text": text,
+                "language": lang,
+                "segments": [
+                    {
+                        "text": text,
+                        "start": 0.0,
+                        "end": 1.0,
+                        "words": [
+                            {
+                                "word": text.split()[0],
+                                "start": 0.0,
+                                "end": 0.5,
+                                "probability": prob,
+                            }
+                        ],
+                    }
+                ],
+            }
+
+    fake = Fake()
+    eng = _engine(monkeypatch, fake, readings=[{"fr": 0.7, "en": 0.2}])
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    audio = np.zeros(4 * 16_000, dtype=np.int16)
+    out = eng.transcribe(audio)
+    calls = fake.calls[1:]  # skip the constructor warmup
+    assert [call["language"] for call in calls] == ["fr", "en"]
+    assert out.text == "the real words"
+    assert out.language == "en"
+    assert out.confidence == pytest.approx(0.9)
+    assert eng.partial_language == "en"  # tracker adopted the correction
+
+
+def test_arbiter_stands_down_when_decode_is_confident(monkeypatch):
+    class Fake(_FakeMlx):
+        def _transcribe(self, audio, **kwargs):
+            self.calls.append(kwargs)
+            lang = kwargs.get("language") or self._language
+            return {
+                "text": "une phrase claire",
+                "language": lang,
+                "segments": [
+                    {
+                        "text": "une phrase claire",
+                        "start": 0.0,
+                        "end": 1.0,
+                        "words": [
+                            {
+                                "word": "une",
+                                "start": 0.0,
+                                "end": 0.4,
+                                "probability": 0.95,
+                            }
+                        ],
+                    }
+                ],
+            }
+
+    fake = Fake()
+    eng = _engine(monkeypatch, fake, readings=[{"fr": 0.7, "en": 0.2}])
+    monkeypatch.setattr(
+        engine.settings, "get", lambda key: ["en", "fr"] if key == "languages" else None
+    )
+    out = eng.transcribe(np.zeros(4 * 16_000, dtype=np.int16))
+    assert [call["language"] for call in fake.calls[1:]] == ["fr"]
+    assert out.language == "fr"
+    assert out.confidence == pytest.approx(0.95)
 
 
 # ── the chooser ──────────────────────────────────────────────────────────────
