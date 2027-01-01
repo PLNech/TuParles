@@ -14,6 +14,21 @@
   a contradicting final vote, the mixed-take flag, and per-segment repair.
   Design note:
   [docs/research/2027-01-01-quiet-voice-language-switch.md](docs/research/2027-01-01-quiet-voice-language-switch.md).
+- **A short mixed-language take keeps both languages on the whole-take path.**
+  Under 30 s the take had one vote window, so the mixed-take flag was always
+  false and the dominant language could drop or translate the other
+  language's clauses. MLX now checks pause-delimited chunks at the 0.85 bar
+  and, when two confident languages appear, decodes each run in its own
+  language and stitches the timings. Incremental commits keep the fast
+  group-level decode.
+
+### Infra
+- **Synthetic language-robustness eval** (`scripts/eval_language_robustness.py`):
+  Piper-rendered EN / FR / switch / quiet-tail clips scored by per-language
+  anchor retention on the full and incremental paths, with a `--strict`
+  gate. Portable checks and a 50-timeline switch property sweep run in CI;
+  the real-model run is the opt-in `mlx` test. Baseline:
+  [docs/research/data/2027-01-01-language-robustness.json](docs/research/data/2027-01-01-language-robustness.json).
 
 ## 0.8.2 — 2026-12-22 · the slash keeps its space
 

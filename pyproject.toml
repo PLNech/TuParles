@@ -98,10 +98,11 @@ sqlcipher3 = { version = ">=0.6.0", markers = "sys_platform == 'darwin'" }
 keyring = ">=25.0"
 
 [tool.pytest.ini_options]
-# `gpu` needs a CUDA device + WAVs; `embed` needs the optional embed group.
-# Both deselected by default so the pure-python suite stays CI-portable.
-# Run them with `pytest -m gpu` / `pytest -m embed`.
-addopts = "-m 'not gpu and not embed and not whispercpp' --cov=tuparles --cov-report=term-missing"
+# `gpu` needs a CUDA device + WAVs; `embed` needs the optional embed group;
+# `mlx` needs Apple Silicon MLX + local Piper voices. All deselected by default
+# so the pure-python suite stays CI-portable.
+# Run them with `pytest -m gpu` / `pytest -m embed` / `pytest -m mlx`.
+addopts = "-m 'not gpu and not embed and not whispercpp and not mlx' --cov=tuparles --cov-report=term-missing"
 # The two PEP 420 src roots on sys.path, portably: a `PYTHONPATH` env with a `:`
 # separator breaks on Windows (`;`), so let pytest add them from this list instead
 # — same import resolution on Linux, macOS and Windows with no per-OS env.

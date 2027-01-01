@@ -1,5 +1,11 @@
 [
   {
+    "id": "mixed-take-pause-run-decode",
+    "subject": "Short mixed-language MLX takes lost/translated a whole language on the whole-take path; pause-delimited 0.85-bar language runs decode each run in its own language, plus synthetic language-robustness eval",
+    "completedAt": "2027-01-01",
+    "learnings": "A mixed take under 30 s has ONE language-vote window, so mixed=False and the per-segment repair was skipped; the dominant token dropped the other language's clauses. Decode pause-delimited runs in each confident (>=0.85) language and stitch shifted word timings; keep incremental prefix/tail commits on the group path so the chunk sweep never eats the latency budget. The synthetic Piper eval caught this immediately and now gates full and incremental arms; a French-voice English accent trap is diagnostic because the detector reads it fr at 0.99, and the translation decode's logprob gap (-0.61 vs -0.24) is the next structural lever. TTS cannot reproduce a real quiet voice's 0.65-0.8 borderline band, so recorded replays and fake-detector timelines remain part of the suite."
+  },
+  {
     "id": "quiet-voice-language-switch",
     "subject": "Quiet English take translated into French: borderline detector reads flipped the sticky tracker and a weak final tail vote overrode the English preview lock (2027-01-01 take 565)",
     "completedAt": "2027-01-01",

@@ -94,22 +94,77 @@ end-of-take consistency check falls back to a full-take decode, which comes
 back `en` end to end. `used_incremental` goes false on this take and costs one
 full decode; the text is right.
 
+## The full-take path had a second hole, found by the synthetic harness
+
+The synthetic eval (below) exposed an older, separate code-switch failure on
+the non-incremental path. A mixed take shorter than 30 s has ONE vote window,
+so `_take_mixed` is always false and `_validate_and_correct_segments` returns
+early. The single dominant token then decides the whole take; when it picked
+`fr` on an English/French/English clip, the English clauses were dropped or
+rephrased away (0/4 English anchors on the full arm while the incremental arm
+kept 6/6).
+
+`MlxEngine.transcribe` now checks pause-delimited chunks at the switch bar
+(`_language_runs`): only chunks at 0.85 or above can establish a language, a
+take needs at least two confident languages to split, and unconfident chunks
+inherit the nearest confident run. When a split exists, each run is decoded
+in its own language and the word timings are shifted and stitched
+(`_transcribe_runs`). The incremental path calls `transcribe_group` for
+committed prefixes and the tail so live commits do not pay the chunk sweep;
+its full fallback still uses the split path. On `565.wav` the chunk sweep
+finds English above 0.85 twice (0.865) and French no higher than 0.789, so it
+does not split: the tracker fix still decides and the result stays English.
+
+## Synthetic verification
+
+`scripts/eval_language_robustness.py` builds pause-delimited EN / FR /
+code-switch / quiet-tail clips with the bundled Piper voices and scores
+per-language anchor retention on both the full path (with the 1 Hz preview
+tracker replayed first) and the incremental path. A segment with zero anchors
+retained is a missing segment; gated cases fail on any missing segment.
+Metrics live in `docs/research/data/2027-01-01-language-robustness.json`
+(seven gated cases across both arms: 0 gated failures, 0 missing segments,
+72/76 anchors retained; the four misses are ordinary mishears such as
+"carte vert" in French). The French-voice-reading-English accent trap is
+reported as diagnostic: it retains 1/4 anchors per arm because the detector
+reads it `fr` at 0.99, the known limit below.
+
+Run it locally on AC power: `poetry run python
+scripts/eval_language_robustness.py --strict`. Portable checks in
+`tests/test_language_robustness.py` pin the scoring, the self-test and the
+sticky-switch property sweep; `tests/test_language_robustness_mlx.py` (marker
+`mlx`, deselected by default) runs the real-model eval.
+
 ## Tests
 
 - `tests/test_partials.py`: `test_borderline_other_language_cannot_switch`
   (0.775 twice stays en), plus the existing switch/streak tests moved to 0.9.
 - `tests/test_engine_mlx.py`:
   `test_final_borderline_contrary_vote_defers_to_sticky` (fr 0.66 after an
-  en 0.96 lock stays en); the existing confident-override test at 0.9 still
-  passes because 0.9 clears the 0.85 bar.
+  en 0.96 lock stays en); `test_quiet_monolingual_timeline_keeps_english`
+  replays the full 0.679 / 0.727 / 0.775 / 0.865 / 0.658 timeline;
+  `test_mixed_pause_chunks_decode_each_run_in_its_language` and the
+  unconfident-chunk / forced-lock / group-skip tests pin the run splitter.
+- `tests/test_language_robustness.py`: scoring, diagnostic gating, and a
+  50-timeline property sweep that below-0.85 contrary readings never flip a
+  locked language.
 
 ## What this does not fix
 
 Language ID on quiet, accented speech remains unreliable in the 0.6-0.8 band,
 and the detector can still start a take on the wrong language if the first
-locked window is a misread and later true readings stay under 0.85. A take
-where no previews ran (engine path outside the live daemon, or partials
-disabled) has no tracker evidence and still trusts a single confident vote at
-0.6. The structural fix for that class is the same one already named for
-per-segment code-switch: detect language inside the decode loop, per window,
-or detect on a conditioning that does not reshape the spectrum.
+locked window is a misread and later true readings stay under 0.85. The known
+mirror cost of the switch bar is pinned in
+`test_known_tradeoff_quiet_genuine_switch_needs_the_switch_bar`: a genuine switch whose readings stay
+under 0.85 keeps the old lock. A take where no previews ran (engine path
+outside the live daemon, or partials disabled) has no tracker evidence and
+still trusts a single confident vote at 0.6. A code-switch inside one
+pause-delimited chunk, with no pause or energy valley between languages,
+cannot be split by the full path and falls back to one language. Synthetic
+TTS reads language at 0.9-0.99 and cannot reproduce the real quiet voice's
+0.65-0.8 borderline band, so the recorded replay and the fake-detector
+timelines stay part of the regression story. The French-voice English accent
+trap (detector says `fr` at 0.99 on genuinely English words) needs an
+acoustic confidence check or a better LID model, not a threshold; the
+translation decode's segment logprob (-0.61 vs -0.24 on the 565 tail) is the
+promising signal to evaluate next.
