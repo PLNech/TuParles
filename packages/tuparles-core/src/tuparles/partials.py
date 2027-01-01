@@ -25,6 +25,7 @@ from tuparles.config_core import (
     PARTIAL_COMPRESSION_MAX,
     PARTIAL_LANG_CONFIDENCE,
     PARTIAL_LANG_STABLE_WINDOWS,
+    PARTIAL_LANG_SWITCH_CONFIDENCE,
     PARTIAL_NO_SPEECH_MAX,
 )
 
@@ -107,10 +108,12 @@ def sanitize_partial(segments) -> str:
 # language per segment, and ONE short/noisy window mis-picking flips Whisper
 # into genuine TRANSLATION — same meaning, different words (the model saw a lot
 # of translated subtitles). The tracker below makes the per-window language
-# sticky with hysteresis: switch only on PARTIAL_LANG_STABLE_WINDOWS
-# consecutive confident (≥ PARTIAL_LANG_CONFIDENCE) detections of the same
-# other language. Deliberate mid-take switches still land (two windows ≈ one
-# spoken sentence); a single flaky window no longer turns translator. Pure and
+# sticky with hysteresis: the first confident window (≥ PARTIAL_LANG_CONFIDENCE)
+# locks, and a switch needs PARTIAL_LANG_STABLE_WINDOWS consecutive readings of
+# the same other language at a higher bar (≥ PARTIAL_LANG_SWITCH_CONFIDENCE) —
+# quiet accented speech misreads as the other language at 0.6-0.8 and a false
+# switch turns Whisper into a translator (2027-01-01 forensics). Deliberate
+# mid-take switches still land (two windows ≈ one spoken sentence). Pure and
 # engine-agnostic, like sanitize_partial: the GPU and CPU partial paths share
 # one contract, and the logic is testable with no model. The FINAL decode is
 # untouched — per-segment code-switching there is the app's raison d'être.
@@ -144,16 +147,19 @@ class StickyLanguage:
     CONDITION the window's decode on — or None while nothing confident has
     been seen yet (the caller then passes language=None: in-decode detection,
     no wrong-token bias). First confident window locks immediately (nothing to
-    be sticky from); after that a switch needs `stable` CONSECUTIVE confident
-    windows of the same other language — an unconfident window breaks the
-    streak. reset() at take start: each take detects fresh."""
+    be sticky from); after that a switch needs `stable` CONSECUTIVE windows of
+    the same other language at `switch_confidence` or above — weaker readings
+    never start a streak, and an unconfident window breaks it. reset() at take
+    start: each take detects fresh."""
 
     def __init__(
         self,
         confidence: float = PARTIAL_LANG_CONFIDENCE,
         stable: int = PARTIAL_LANG_STABLE_WINDOWS,
+        switch_confidence: float = PARTIAL_LANG_SWITCH_CONFIDENCE,
     ) -> None:
         self._confidence = confidence
+        self._switch_confidence = switch_confidence
         self._stable = stable
         self.reset()
 
@@ -176,6 +182,11 @@ class StickyLanguage:
             self._lang = detected
             return self._lang
         if detected == self._lang:
+            self._candidate, self._streak = None, 0
+            return self._lang
+        if prob < self._switch_confidence:
+            # Confident enough to confirm the lock, not to change it: a weak
+            # contrary reading neither starts nor advances a switch streak.
             self._candidate, self._streak = None, 0
             return self._lang
         if detected == self._candidate:

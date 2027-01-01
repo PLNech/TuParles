@@ -210,6 +210,19 @@ def test_final_confident_detection_wins_over_sticky(monkeypatch):
     assert out.language_prob == pytest.approx(0.9)
 
 
+def test_final_borderline_contrary_vote_defers_to_sticky(monkeypatch):
+    """A quiet take's whole-buffer vote must clear the switch bar to override
+    the sticky lock: fr 0.66 over an English tail whose previews locked en at
+    0.96 turned the last sentence into a French translation (2027-01-01)."""
+    fake = _FakeMlx(language="en")
+    eng = _engine(monkeypatch, fake, readings=[{"fr": 0.66, "en": 0.34}])
+    eng._partial_lang.update("en", 0.96)
+    out = eng.transcribe(np.zeros(16_000, dtype=np.int16))
+    assert fake.calls[-1]["language"] == "en"
+    assert out.language == "en"
+    assert out.language_prob is None  # the tracker had no confident prob to report
+
+
 def test_final_unconfident_detection_defers_to_sticky(monkeypatch):
     """Below the shared confidence floor one doubtful read is not a vote:
     the tracker's stickier pick conditions the final."""

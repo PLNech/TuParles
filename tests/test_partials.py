@@ -61,23 +61,32 @@ class TestStickyLanguage:
         # A deliberate mid-take language change lands after ~a sentence.
         t = StickyLanguage(confidence=0.6, stable=2)
         t.update("en", 0.9)
-        assert t.update("fr", 0.8) == "en"
-        assert t.update("fr", 0.8) == "fr"  # stable → switch
+        assert t.update("fr", 0.9) == "en"
+        assert t.update("fr", 0.9) == "fr"  # stable → switch
+
+    def test_borderline_other_language_cannot_switch(self):
+        # Quiet accented English misreads fr at 0.6-0.8 (2027-01-01):
+        # confirming the lock still works, changing it needs the switch bar.
+        t = StickyLanguage(confidence=0.6, stable=2)
+        t.update("en", 0.9)
+        assert t.update("fr", 0.775) == "en"
+        assert t.update("fr", 0.775) == "en"
+        assert t.language == "en"
 
     def test_unconfident_window_breaks_the_streak(self):
         t = StickyLanguage(confidence=0.6, stable=2)
         t.update("en", 0.9)
-        t.update("fr", 0.8)  # streak 1
+        t.update("fr", 0.9)  # streak 1
         t.update("fr", 0.4)  # unconfident: consecutive means consecutive
-        assert t.update("fr", 0.8) == "en"  # streak restarted at 1
-        assert t.update("fr", 0.8) == "fr"
+        assert t.update("fr", 0.9) == "en"  # streak restarted at 1
+        assert t.update("fr", 0.9) == "fr"
 
     def test_candidate_change_restarts_streak(self):
         t = StickyLanguage(confidence=0.6, stable=2)
         t.update("en", 0.9)
-        t.update("fr", 0.8)  # candidate fr, streak 1
-        assert t.update("de", 0.8) == "en"  # different candidate → streak 1
-        assert t.update("de", 0.8) == "de"
+        t.update("fr", 0.9)  # candidate fr, streak 1
+        assert t.update("de", 0.9) == "en"  # different candidate → streak 1
+        assert t.update("de", 0.9) == "de"
 
     def test_reset_clears_everything(self):
         t = StickyLanguage(confidence=0.6, stable=2)

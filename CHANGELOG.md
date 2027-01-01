@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased · a quiet voice keeps its language
+
+### Fixed
+- **A soft-spoken English take no longer turns into French halfway through.**
+  On a quiet, French-accented take the language detector can read English as
+  French at 0.65-0.83. Two borderline preview readings used to flip the sticky
+  tracker to French, and a weak final tail vote (0.658) then overrode the
+  English the tracker had locked from the tail's own previews (0.96). Whisper
+  conditioned on the wrong language translates instead of transcribing, so the
+  rest of the take landed in fluent French. Changing an established language
+  now needs a 0.85 switch bar: two consecutive readings for the sticky tracker,
+  a contradicting final vote, the mixed-take flag, and per-segment repair.
+  Design note:
+  [docs/research/2027-01-01-quiet-voice-language-switch.md](docs/research/2027-01-01-quiet-voice-language-switch.md).
+
 ## 0.8.2 — 2026-12-22 · the slash keeps its space
 
 ### Fixed

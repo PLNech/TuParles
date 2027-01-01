@@ -44,7 +44,10 @@ from tuparles.config import (
     WHISPERCPP_MODEL,
     WHISPERCPP_THREADS,
 )
-from tuparles.config_core import PARTIAL_LANG_CONFIDENCE
+from tuparles.config_core import (
+    PARTIAL_LANG_CONFIDENCE,
+    PARTIAL_LANG_SWITCH_CONFIDENCE,
+)
 from tuparles.partials import StickyLanguage, pick_language, sanitize_partial
 from tuparles.preprocess import prepare_pcm, to_int16
 from tuparles.transcription import (  # result types + Protocol now live in core
@@ -545,7 +548,8 @@ class MlxEngine:
         disagree? A mixed take is the only one where a within-selection segment
         may legitimately be in another language; on a monolingual take the same
         reading is far more likely a flaky window, and re-encoding on it would
-        translate good text."""
+        translate good text. "Confident" is the switch bar: borderline readings
+        of a quiet take must not mark it mixed and open the repair pass."""
         if self._mlxt is None:
             return None, None, False
         window_samples = LANG_WINDOW_S * SAMPLE_RATE
@@ -561,7 +565,7 @@ class MlxEngine:
             if lang is None:
                 continue
             votes[lang] = votes.get(lang, 0.0) + float(prob)
-            if float(prob) >= PARTIAL_LANG_CONFIDENCE:
+            if float(prob) >= PARTIAL_LANG_SWITCH_CONFIDENCE:
                 confident.add(lang)
             windows += 1
         if not votes or windows == 0:
@@ -597,8 +601,12 @@ class MlxEngine:
         the preview. The FINAL decode owns its language: its whole-buffer
         vote (`_detect_vote` samples windows across the take) wins whenever it
         is CONFIDENT — the vote is never one 30 s read, and never the state
-        noisy partials locked. An unconfident vote defers to the tracker:
-        stickier than one doubtful read.
+        noisy partials locked. When it CONTRADICTS the tracker it needs the
+        switch bar, not just the lock floor: a quiet take's whole-buffer vote
+        read English audio fr at 0.66 after the tail's own previews had locked
+        en at 0.96 (2027-01-01 forensics), and overriding turned the last
+        sentence into a French translation. An unconfident vote defers to the
+        tracker: stickier than one doubtful read.
         """
         forced = self._forced_language()
         if forced is not None:
@@ -610,13 +618,14 @@ class MlxEngine:
             # The repair pass reads this: only a take whose confident windows
             # disagree can legitimately hold a segment in another language.
             self._take_mixed = mixed
-            if (
-                detected is not None
-                and prob is not None
-                and prob >= PARTIAL_LANG_CONFIDENCE
-            ):
-                return detected, prob
-            return self._partial_lang.language, None
+            current = self._partial_lang.language
+            if detected is not None and prob is not None:
+                agrees = current is None or detected == current
+                if prob >= PARTIAL_LANG_CONFIDENCE and (
+                    agrees or prob >= PARTIAL_LANG_SWITCH_CONFIDENCE
+                ):
+                    return detected, prob
+            return current, None
         self.preview_vote = detected, prob
         return self._partial_lang.update(detected, prob), prob
 
@@ -660,9 +669,9 @@ class MlxEngine:
     # on the first ~30 s turned a 154 s all-English take into French —
     # wholesale translation, not mishearing (2026-11-13 forensics). Where
     # GpuEngine reads each segment's language off the decode itself, here the
-    # flip check is a fresh detection per segment, gated on the shared
-    # PARTIAL_LANG_CONFIDENCE floor so a short/noisy chunk's flaky detection
-    # cannot *cause* a flip while hunting one.
+    # flip check is a fresh detection per segment, gated on the
+    # PARTIAL_LANG_SWITCH_CONFIDENCE bar so a short/noisy chunk's flaky
+    # detection cannot *cause* a flip while hunting one.
 
     def _detector_covers(self, selected: set[str]) -> bool:
         """MLX returns scores for every language token, even near-zero ones.
@@ -730,7 +739,7 @@ class MlxEngine:
             if (
                 seg_lang is None
                 or seg_prob is None
-                or seg_prob < PARTIAL_LANG_CONFIDENCE
+                or seg_prob < PARTIAL_LANG_SWITCH_CONFIDENCE
             ):
                 continue
             if seg_lang == dominant:

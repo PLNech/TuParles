@@ -82,6 +82,12 @@ PARTIAL_COMPRESSION_MAX = 2.4  # gzip ratio above this = repetition loop → dro
 # still lands; a single flaky window no longer turns translator. The FINAL
 # decode keeps per-segment detection untouched — code-switching is the app.
 PARTIAL_LANG_CONFIDENCE = 0.6  # detection prob below this never conditions/switches
+# A language CHANGE (switching an established take language, or a final vote
+# overriding the sticky pick) needs stronger evidence than the first lock: on a
+# quiet, accented take the detector reads the other language at 0.6-0.8 while
+# still transcribing it right in short windows, and a false switch puts
+# Whisper in translator mode (2027-01-01 forensics — quiet English read fr).
+PARTIAL_LANG_SWITCH_CONFIDENCE = 0.85
 PARTIAL_LANG_STABLE_WINDOWS = 2  # consecutive confident windows to adopt a switch
 
 # Live partials: decode only the last N seconds (the bubble elides left,

@@ -1,5 +1,11 @@
 [
   {
+    "id": "quiet-voice-language-switch",
+    "subject": "Quiet English take translated into French: borderline detector reads flipped the sticky tracker and a weak final tail vote overrode the English preview lock (2027-01-01 take 565)",
+    "completedAt": "2027-01-01",
+    "learnings": "On a quiet, accented take the language detector reads English as French at 0.65-0.83 (the speech leveler also flips a loud 0-22 s window from raw en 0.736 to fr 0.607), and a wrong conditioning token makes Whisper translate instead of transcribe. A language change now needs a 0.85 switch bar: sticky tracker switch (two consecutive), a contradicting final vote, the mixed-take flag, and per-segment repair, while the first lock and agreeing reads keep the 0.6 floor. The recorded take WAV plus IncrementalTake replay reproduced the exact French translation before the fix and all-English after it."
+  },
+  {
     "id": "slash-prefix-space",
     "subject": "Spoken slash: keep the space before a prefix command mention (feat/carnet)",
     "completedAt": "2026-12-22",
